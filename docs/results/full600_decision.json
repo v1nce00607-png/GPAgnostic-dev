@@ -1,0 +1,17 @@
+{
+  "rule": "(fixed before p finished): over the (scene, gripper, target) keys present in both rounds' logs, take the\nround with more keys having >=1 geometry PASS; tie -> more geometry PASS in total; tie -> p (the corrected rule).",
+  "common_keys": 39,
+  "score_coverage_total": {
+    "o": [
+      34,
+      882
+    ],
+    "p": [
+      34,
+      821
+    ]
+  },
+  "choice": "o",
+  "p_keys": 48,
+  "o_keys": 39
+}

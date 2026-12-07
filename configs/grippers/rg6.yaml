@@ -3,3 +3,6 @@ name: OnRobot_RG6
 contact_inset_m: 0.002
 opening_extra_m: 0.012
 closing_speed_m_s: 0.02
+# OnRobot datasheet values (source: manufacturer specification; NOT measured on our hardware)
+grip_force_n: [25.0, 120.0]
+payload_max_kg: 6.0

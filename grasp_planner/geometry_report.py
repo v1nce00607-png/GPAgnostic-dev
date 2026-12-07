@@ -62,7 +62,7 @@ def render(out,cap,rec,rows,specs,cfg):
   for (i,j),v in np.ndenumerate(values):ax.text(j,i,str(v),ha='center',va='center')
  fig.tight_layout();export(fig,'08_comparison','Az environment PASS egy részvizsgálat, nem sikeres megfogás.')
  normals=np.load(out/'target_normals.npz');fig=plt.figure(figsize=(12,5));ax=fig.add_subplot(121,projection='3d');ix=np.linspace(0,len(normals['points'])-1,min(400,len(normals['points']))).astype(int);p=transform(normals['points'][ix],D);n=normals['normals'][ix]@D[:3,:3].T;ax.quiver(*p.T,*n.T,length=.008,linewidth=.5);axes(ax,'Orientált PCA normálok');ax=fig.add_subplot(122);ax.hist(normals['local_rms_m']*1000,bins=40,color='#6a87ae');ax.set(xlabel='lokális sík RMS [mm]',ylabel='pontok',title='MLS diagnosztika');export(fig,'09_normals','MLS csak diagnosztika; a collision pontok nem mozdulnak el.')
- top=sorted(rows,key=rank_key,reverse=True)[:10];obj_display={o.name:o.mesh.simplify_quadric_decimation(face_count=4000) for o in cap.objects}
+ top=sorted(rows,key=rank_key,reverse=True)[:10];obj_display={o.name:(o.mesh.simplify_quadric_decimation(face_count=4000) if len(o.mesh.faces)>4000 else o.mesh) for o in cap.objects}
  for i,r in enumerate(top,1):
   fig=plt.figure(figsize=(12,6));ax=fig.add_subplot(121,projection='3d');cloud(ax,rec.points,rec.colors/255,10000);axes(ax,f"#{i:02d} {r['hardware']} / {r['object_instance']}\n{r['status']}");scene=trimesh.Scene()
   for o in cap.objects:

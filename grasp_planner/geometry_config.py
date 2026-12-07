@@ -13,6 +13,10 @@ class GeometryConfig(Strict):
     depth_min_m: float=Field(.15,gt=0)
     depth_max_m: float=Field(2.,gt=0)
     depth_jump_m: float=Field(.025,gt=0)
+    mask_tolerance_depth_error: bool=False   # exact masks with a per-scene tolerance = measured median depth error (user 2026-12-04)
+    closure_attached_points: bool=False   # closing sweep: tool-attached unmasked points (own/no segment, within eps) are contact, not obstacle (user 2026-12-04)
+    depth_jump_adaptive: bool=False   # per-pixel flying-pixel threshold from measured sigma_z (replaces the fixed depth_jump_m)
+    depth_max_incidence_deg: float=Field(75.,gt=0,lt=90)   # stereo depth beyond ~75 deg incidence is unreliable; steeper surfaces are seen by other views
     mask_erosion_px: int=Field(1,ge=0,le=3)
     semantic_confidence: float=Field(.8,ge=.5,le=1)
     min_voxel_observations: int=Field(2,ge=1)
@@ -186,9 +190,33 @@ class GeometryConfig(Strict):
     closure_step_rad: float=Field(.04,gt=0,le=.1)
     top_k: int=Field(10,ge=1,le=50)
     target_instances: list[str]|None=None
+    # CAD-independent object initialization (grasp_planner/object_init.py). Default keeps the Q2 behaviour.
+    object_source: Literal['annotated_cad','observed']='annotated_cad'
+    target_selection: Literal['all_segments','annotated_masks']='all_segments'
+    local_support_planes: bool=False   # a target resting on a non-table surface (box top) is split from it and filled down to it
+    bounded_screen_retry: bool=False   # screen further diverse batches of the eligible pool until top_k joint pre-screen passes or the pool is exhausted
+    observed_closure_check: bool=False   # closure gate also sweeps (env+self) from the planned to the observed first-touch aperture; no observed point under a pad -> FAIL
+    mask_vote_near_points: bool=False   # unsegmented points above t within eps of a segment also get the instance-mask vote
+    exact_mask_membership: bool=False   # tool membership = majority of the UNdilated instance mask (no shell, no segment fallback); non-tool points at h<=t are TABLE (support plane), user decision 2026-12-04
+    pad_support_contacts: bool=False   # contacts = first touch of the flat OEM pad (outermost surface point under the pad), not the ray hit   # observed mode: which segments may be grasped; others stay obstacles
+    workspace_bounds_m: list[list[float]]|None=None          # [[xmin,ymin,zmin],[xmax,ymax,zmax]] world; calibrated operating envelope
+    segmentation_alpha: float=Field(.01,gt=0,lt=.5)          # stated false-positive probability of the table/object height split
+    object_extent_envelope_m: tuple[float,float]=(.02,.40)   # operating envelope: graspable small tools (specification)
+    object_density_interval_kg_m3: tuple[float,float]=(900.,8000.)  # ASSUMED material range (plastic .. steel)
+    transport_acceleration_max_m_s2: float=Field(1.2,gt=0)   # ASSUMED: UR default linear TCP acceleration (movel a=1.2); replace by the robot adapter's configured limit
+    mechanics_report: bool=False   # report-only per-candidate mechanics (COM lever, slip force); never changes a gate or status
+    com_mass_model: bool=False   # report-only COM from object_init.mass_model (collision solid unchanged)
+    object_friction_interval: tuple[float,float]=(.2,.5)     # ASSUMED conservative pad/object friction range
     @model_validator(mode='after')
     def ranges(self):
         if self.depth_min_m>=self.depth_max_m:raise ValueError('Invalid depth interval')
+        if self.object_source=='observed' and self.workspace_bounds_m is None:
+            raise ValueError('object_source=observed requires workspace_bounds_m (calibrated operating envelope)')
+        if self.workspace_bounds_m is not None and (len(self.workspace_bounds_m)!=2 or any(len(b)!=3 for b in self.workspace_bounds_m)
+                or any(a>=b for a,b in zip(*self.workspace_bounds_m))):raise ValueError('Invalid workspace_bounds_m')
+        for name in ('object_extent_envelope_m','object_density_interval_kg_m3','object_friction_interval'):
+            lo,hi=getattr(self,name)
+            if not 0<lo<hi:raise ValueError(f'Invalid interval {name}')
         if any(abs(t)>70 for t in self.tilt_degrees):raise ValueError('Tilt limit is 70 degrees')
         if any(abs(t)>70. for t in self.opt5_refine_roll_deg):raise ValueError('OPT5 roll limit is 70 degrees')
         if any(d<.005 or d>.10 for d in self.opt5_approach_lateral_m):raise ValueError('OPT5 approach lateral bounds')

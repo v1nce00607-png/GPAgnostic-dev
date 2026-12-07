@@ -105,14 +105,18 @@ class Object:
     mesh: trimesh.Trimesh
     T: np.ndarray
     audit: dict
+    source: str = "annotated_cad"  # 'annotated_cad' (dataset CAD + pose) or 'observed' (object_init)
 
 
 class Capture:
-    def __init__(self, root):
+    def __init__(self, root, load_objects=True):
+        """load_objects=False: CAD-independent mode; annotations, STL models and masks are not read."""
         self.root = Path(root).resolve()
         self.camera = json.loads((self.root / "camera.json").read_text())
-        self.annotations = json.loads(
-            (self.root / "sam6d_scene/annotations.json").read_text()
+        self.annotations = (
+            json.loads((self.root / "sam6d_scene/annotations.json").read_text())
+            if load_objects
+            else None
         )
         self.poses = sorted(
             json.loads(
@@ -147,14 +151,36 @@ class Capture:
             ):
                 raise ValueError("Invalid camera transform")
         self.objects = []
+        if not load_objects:
+            return
         scale = self.annotations["model_scale_to_metre"]
         if scale <= 0:
             raise ValueError("Invalid model scale")
+        # Annotation poses may live in another world frame than the metric reconstruction (dataset 0002:
+        # ~99 deg). Both store world_from_camera per frame -> recon_from_annot per frame; it must be ONE rigid
+        # transform (spread within 3x the measured depth error of depth_scale_report), else fail closed.
+        D = [np.array(self.by_id[f["frame_id"]]["world_from_camera"]) @ np.linalg.inv(np.array(f["world_from_camera"]))
+             for f in self.annotations.get("frames", []) if f.get("frame_id") in self.by_id and "world_from_camera" in f]
+        self.annotation_frame_alignment = dict(applied=False, frames=len(D))
+        if D:
+            D = np.array(D); ref = D[0]
+            dt = float(np.max(np.linalg.norm(D[:, :3, 3] - ref[:3, 3], axis=1)))
+            dr = float(np.degrees(np.max([np.arccos(np.clip((np.trace(ref[:3, :3].T @ d[:3, :3]) - 1) / 2, -1, 1)) for d in D])))
+            rep = self.root / "reconstruction/metric_alignment/depth_scale_report.json"
+            tol = 3 * json.loads(rep.read_text())["median_absolute_depth_error_m"] if rep.exists() else None
+            identity = np.allclose(ref, np.eye(4), atol=1e-6)
+            self.annotation_frame_alignment = dict(applied=not identity, frames=len(D), translation_spread_m=dt, rotation_spread_deg=dr,
+                                                   tolerance_m=tol, recon_from_annotation=ref.tolist())
+            if tol is not None and dt > tol:
+                raise ValueError(f"Annotation and reconstruction camera poses differ by no single rigid transform (spread {dt:.4f} m > {tol:.4f} m)")
+            self._recon_from_annot = None if identity else ref
         for o in self.annotations["objects"]:
             path = self.root / "objects/stl" / f"{o['object_name']}.stl"
             m = trimesh.load(path, force="mesh", process=True)
             m.apply_scale(scale)
             T = np.array(o["world_from_object"])
+            if getattr(self, "_recon_from_annot", None) is not None:
+                T = self._recon_from_annot @ T
             if not valid_transform(T) or not np.isfinite(m.vertices).all():
                 raise ValueError("Invalid CAD/pose")
             counts = np.bincount(m.edges_unique_inverse)
@@ -169,6 +195,7 @@ class Capture:
                 "nonmanifold_edges": int(sum(counts > 2)),
                 "geometry_repaired": False,
                 "extents_m": m.extents.tolist(),
+                "annotation_frame_alignment": {k: v for k, v in self.annotation_frame_alignment.items() if k != "recon_from_annotation"},
             }
             m.apply_transform(T)
             self.objects.append(
@@ -180,8 +207,12 @@ class Capture:
     def frame(self, i):
         rgb = np.asarray(Image.open(self.root / f"images/{i:06d}.png").convert("RGB"))
         d = np.asarray(Image.open(self.root / f"depth_maps/depth_{i:06d}.png"))
-        mask = np.asarray(Image.open(self.root / f"sam6d_scene/masks/{i:06d}.png"))
         shape = (self.camera["image_height"], self.camera["image_width"])
+        mask = (
+            np.asarray(Image.open(self.root / f"sam6d_scene/masks/{i:06d}.png"))
+            if self.annotations is not None
+            else np.zeros(shape, np.uint8)  # CAD-independent mode: annotation masks are not inputs
+        )
         if (
             d.dtype != np.uint16
             or d.shape != shape

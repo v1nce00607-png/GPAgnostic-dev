@@ -22,3 +22,6 @@ cache/
 *.pkl
 .DS_Store
 Thumbs.db
+build/
+*.egg-info/
+!docs/results/

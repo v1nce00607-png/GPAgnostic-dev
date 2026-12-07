@@ -1,52 +1,67 @@
-# Grasp Planner: Geometric Grasp Planning in Semantically Annotated 3D Scenes
+# Grasp Planner: Object-Agnostic Geometric Grasp Planning from RGB-D Scenes
 
-This research prototype generates and geometrically validates grasp candidates using an RGB-D-based 3D reconstruction, object CAD models, and manufacturer-provided gripper models. I evaluated the system with three OnRobot parallel-jaw grippers: RG2, RG6, and 2FG7.
+This research prototype generates and geometrically validates parallel-jaw grasp candidates from an RGB-D-based 3D reconstruction and manufacturer-provided gripper models (OnRobot RG2, RG6, 2FG7).
 
-## Research Scope and Limitations
+- **Q2 (TDK version, commit `d72434c`):** used the annotated CAD models of the objects.
+- **Current version:** initializes the target objects from the observed point cloud. Instance masks from the Label Factory select which points belong to the target. CAD models and poses are used for evaluation only.
 
-A `PASS` result means that a grasp candidate satisfies the configured geometric checks. It does **not** demonstrate physical grasp stability, robot-arm inverse kinematics feasibility, or successful execution on a real robot. Some candidates marked `PASS` do not have independently verified bilateral contact between the original equipment manufacturer (OEM) finger pads and the object. Object-adjacent point removal during point-cloud filtering also means that geometric decisions must be interpreted with caution.
+## Research scope and limitations
 
-## Repository Structure
+- **What `PASS` means:** a candidate satisfies the configured geometric checks. It does **not** show physical grasp stability, robot-arm IK feasibility, or successful execution on a real robot.
+- **No robot validation yet:** no real-robot experiment has been performed with this version.
+- **Mechanics are report-only:** center of mass, gravity lever arm, and slip margin are estimates with source-labelled intervals. They never change a gate.
+- **Indirect CAD dependency:** the Label Factory instance masks are rendered from posed CAD models.
+  - The planner's geometry (solids, contacts, collisions) comes from the measured point cloud.
+  - The mask that selects target points still derives from CAD.
+
+## Results
+
+Result summaries are in `docs/results/`; full result directories are not in git. They cover:
+- the 600-candidate run on the hand-tool dataset;
+- mechanics (COM and lever arm);
+- the COM check against CAD;
+- the LabWare unseen-object test.
+
+## Repository structure
 
 ```text
-grasp_planner/             Core algorithms and gripper adapters
+grasp_planner/            Core algorithms, object initialization, gripper/robot adapters
   assets/                 OnRobot manufacturer models and license
-configs/                  Input and gripper configurations
-scripts/                  Import, auditing, benchmarking, and reporting tools
+configs/                  Planner and gripper configurations (planner_observed*.yaml = current)
+scripts/                  Import, auditing, benchmarking, reporting
+  analysis/               Post-hoc analyses (mechanics, COM vs CAD)
 tests/                    Automated tests
-docs/                     Architecture, data schema, results, and API documentation
+docs/                     Architecture, method, API, schemas
+  results/                Result summaries
+opt_versions/             OPT1–OPT7 optimization notes of the previous versions
 examples/                 Example client
-data/                     Local input data (excluded by .gitignore)
-results/                  Local results (excluded by .gitignore)
 provenance/               Data provenance and checksums
 ```
 
 ## Installation
 
-Python 3.10 or newer is required, along with a platform-compatible installation of `python-fcl`.
+Python 3.10 or newer is required, along with a platform-compatible installation of `python-fcl`. The versions used for testing are listed in `requirements-tested-baseline.txt`.
 
 ```powershell
-Set-Location 'C:\ProjektGP\GPagnostic-dev'
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -U pip
-.\.venv\Scripts\python.exe -m pip install -e '.[test]'
-.\.venv\Scripts\python.exe -m pytest -q tests
+.\.venv\Scripts\python.exe -m pip install -c requirements-tested-baseline.txt -e ".[api,test]"
+bash run_tests.sh
 ```
 
-The following example runs the planner with the previously prepared dataset. Adjust the input and output paths to match your local environment:
+Example run on a Label Factory scene with the observed-object configuration:
 
 ```powershell
-Set-Location 'C:\ProjektGP\GPagnostic-dev'
-.\.venv\Scripts\python.exe -m grasp_planner.cli run --dataset 'C:\ProjektGP\Hand_tools\0000' --config '.\configs\planner_geometry_final.yaml' --gripper '.\configs\grippers\2fg7.yaml' --gripper '.\configs\grippers\rg2.yaml' --gripper '.\configs\grippers\rg6.yaml' --output 'C:\ProjektGP\GPagnostic_run_new'
+.\.venv\Scripts\python.exe -m grasp_planner.cli run --dataset ..\data\0000 --config .\configs\planner_observed.yaml --gripper .\configs\grippers\rg2.yaml --gripper .\configs\grippers\rg6.yaml --gripper .\configs\grippers\2fg7.yaml --output ..\runs\example
 ```
 
-Some configurations are computationally demanding, and the planner requires the original capture data. The automated tests and planner were not rerun when this GitHub-ready package was prepared.
+The planner requires the original capture data (not included).
 
 ## Documentation
 
-- `docs/ARCHITECTURE.md`: Data flow, modules, and important functions.
-- `docs/RESULTS_SUMMARY.md`: Results and their interpretation, including reproducibility considerations.
-- `docs/METHOD_AND_TDK.md`: Detailed technical background for the research project.
-- `NOTICE.md`: Data provenance and information about third-party materials.
+- `docs/ARCHITECTURE.md`: data flow, modules, and important functions (Q2).
+- `docs/RESULTS_SUMMARY.md`: Q2 results and their interpretation.
+- `docs/METHOD_AND_TDK.md`: technical background for the research project.
+- `NOTICE.md`: data provenance and third-party materials.
 
-This repository was prepared as a local project and was not automatically published to GitHub. Before making it public, verify the licensing of your own code and the usage terms of all included manufacturer-provided data.
+Verify the licensing of your own code and the usage terms of all included manufacturer-provided data before making the repository public.

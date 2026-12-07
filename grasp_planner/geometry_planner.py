@@ -52,6 +52,65 @@ def nonpad_target_surface_clearance(scene,parts):
         vals.append(float(scene.target_original.min_distance_single(mesh)))
     return min(vals) if vals else float('inf')
 
+def pad_support(c,g,P,N,F,tree):
+    """Move each contact to where a flat OEM pad FIRST touches the target: the outermost surface sample
+    (along the jaw axis X) inside that pad's face rectangle (grasp Y/Z), as a real parallel gripper stops.
+    The ray hit can sit in a local dip; then the flat pad penetrates the neighbouring bump. Width and TCP
+    follow the two supports (2 fixed-point passes: RG fingertips move in Z with the aperture). Returns a new
+    candidate dict, or None if a pad rectangle covers no surface (candidate left unchanged by the caller)."""
+    T=np.array(c['T'],dtype=float);X=T[:3,0];fp=g.pad_footprints();w=float(c['width']);shift=0.
+    r=w/2+2*max(max(f['hy'],f['hz']) for f in fp.values())+.02
+    idx=np.asarray(tree.query_ball_point(T[:3,3],r),int)
+    if not len(idx):return None
+    for _ in range(3):
+        L=(P[idx]-T[:3,3])@T[:3,:3]
+        q=g.joint(float(np.clip(w,*g.width_limits)));fk=g.fk(q);_,tcp,_=g.contact_geometry(q);sup={}
+        for n,f in fp.items():
+            t=np.linalg.inv(tcp)@fk[n];side=1 if t[0,3]>0 else -1
+            y0=t[1,3]+f['u0'];z0=t[2,3]+f['v0']           # pad tangent axes are the grasp Y/Z (OEM convention)
+            m=(np.abs(L[:,1]-y0)<=f['hy'])&(np.abs(L[:,2]-z0)<=f['hz'])&(side*L[:,0]>0)
+            if not m.any():return None
+            k=np.flatnonzero(m);sup[side]=k[np.argmax(side*L[k,0])]
+        xp,xm=L[sup[1],0],L[sup[-1],0];dx=(xp+xm)/2;w_new=float(xp-xm)
+        T[:3,3]+=dx*X;shift+=dx;done=abs(w_new-w)<1e-5 and abs(dx)<1e-6;w=w_new
+        if done:break
+    first=(np.asarray(c['contacts'][0])-np.asarray(c['T'])[:3,3])@X>0
+    order=[sup[1],sup[-1]] if first else [sup[-1],sup[1]]
+    k=[idx[i] for i in order];nrm=N[k]
+    out=dict(c,T=T,width=w,contacts=P[k],normals=nrm,faces=F[k],fit=[float(abs(x@X)) for x in nrm])
+    out['pad_support']=dict(width_change_m=w-float(c['width']),tcp_shift_m=float(shift),ray_contacts_world_m=np.asarray(c['contacts']).tolist())
+    return out
+
+def observed_first_touch(g,M,q,P,tree):
+    """Where the REAL jaws stop: the planned aperture is on the conservative (inflated) solid, so the pads keep
+    closing until they touch OBSERVED target points. Gripper base M fixed; per side the outermost observed point
+    inside that pad's face rectangle. First touch at w1 = 2*max(x+,-x-) (one pad), final hold width x+ - x-
+    (the tool is pushed until both touch). Fixed-point passes: RG pad rectangles move with the aperture.
+    Returns dict; 'reason' set when no observed point lies under a pad or the hold is below the stroke."""
+    fp=g.pad_footprints();w=g.width(q);out=None
+    for _ in range(4):
+        qq=g.joint(float(np.clip(w,*g.width_limits)));fk=g.fk(qq);_,tcp,_=g.contact_geometry(qq);T=M@tcp
+        idx=np.asarray(tree.query_ball_point(T[:3,3],w/2+2*max(max(f['hy'],f['hz']) for f in fp.values())+.02),int)
+        L=(P[idx]-T[:3,3])@T[:3,:3];x={}
+        for n,f in fp.items():
+            t=np.linalg.inv(tcp)@fk[n];side=1 if t[0,3]>0 else -1
+            m=(np.abs(L[:,1]-t[1,3]-f['u0'])<=f['hy'])&(np.abs(L[:,2]-t[2,3]-f['v0'])<=f['hz'])&(side*L[:,0]>0)&(side*L[:,0]<=w/2+1e-6)   # 1 um: FK/width-inversion round-off (~1e-8 m), far below sensing
+            if not m.any():return dict(reason='no observed target point under a pad',planned_aperture_m=g.width(q))
+            x[side]=float(side*L[m,0].max()) if side>0 else float(-L[m,0].min())
+        w1=2*max(x[1],x[-1]);done=abs(w1-w)<1e-5;w=w1
+        if done:break
+    out=dict(planned_aperture_m=g.width(q),first_touch_aperture_m=w,hold_width_m=x[1]+x[-1],extra_closing_m=g.width(q)-w)
+    if out['hold_width_m']<g.width_limits[0] or w<g.width_limits[0]:out['reason']='observed tool narrower than the minimum stroke'
+    return out
+
+def pad_support_samples(mesh,spacing):
+    """Dense surface samples: spacing below the penetration tolerance so a missed bump is shallower than it."""
+    n=int(np.ceil(mesh.area/spacing**2))
+    import trimesh
+    from scipy.spatial import cKDTree
+    P,F=trimesh.sample.sample_surface_even(mesh,n,seed=0)
+    return P,mesh.face_normals[F],F,cKDTree(P)
+
 def select(pool,g,cfg,scene=None,progress=None):
     """Diverse shortlist; optionally screen a wider pool with actual gates.
 
@@ -59,6 +118,9 @@ def select(pool,g,cfg,scene=None,progress=None):
     target and environment validators and their outcomes are reused verbatim.
     The final candidate budget is unchanged, so the comparison is auditable.
     """
+    if cfg.pad_support_contacts and scene is not None:
+        S=pad_support_samples(scene.obj.mesh,cfg.target_penetration_tolerance_m/2)
+        pool=[pad_support(c,g,*S) or c for c in pool]
     eligible=[c for c in pool if g.width_limits[0]<=c['width']<=g.width_limits[1] and min(c['fit'])>=np.cos(np.deg2rad(cfg.max_contact_angle_deg))]
     bins={b:[] for b in range(cfg.axial_samples)}
     for c in sorted(eligible,key=lambda c:c['score'],reverse=True):
@@ -121,6 +183,18 @@ def select(pool,g,cfg,scene=None,progress=None):
         screened.append(evaluate(item))
         if progress and (k==1 or k%25==0 or k==len(selected)):
             progress(f'pre-screen {k}/{len(selected)} | {time.perf_counter()-screen_t0:.1f}s')
+    # Bounded retry (requirement: never stop at an empty first pass): while fewer than top_k candidates pass the
+    # joint target+environment pre-screen, screen the NEXT diverse batch of the remaining eligible pool with the
+    # same unchanged gates. Bound: the finite eligible pool. No gate, tolerance or ranking is altered.
+    retry=0;batches=0
+    while cfg.bounded_screen_retry and sum(x[0][0]==2 for x in screened)<cfg.top_k and any(bins.values()):
+        batch=[]
+        while any(bins.values()) and len(batch)<cfg.candidates_per_object:
+            for b in bins:
+                if bins[b] and len(batch)<cfg.candidates_per_object:batch.append(bins[b].pop(0))
+        batches+=1;retry+=len(batch);screened+=[evaluate(item) for item in batch]
+        if progress:progress(f'retry batch {batches}: +{len(batch)} screened | joint pass {sum(x[0][0]==2 for x in screened)} | {time.perf_counter()-screen_t0:.1f}s')
+    audit.update(retry_extra_screened=retry,retry_batches=batches,retry_exhausted_pool=not any(bins.values()))
     # OPT5: local rotation around the actual pad-contact midpoint; the X
     # closing axis and both CAD contact anchors remain fixed. No translation
     # or synthetic contact points are introduced. Every proposal is screened
@@ -271,6 +345,21 @@ def plan_model(cap,rec,alignment,spec,cfg,out,planes=(),progress=print,pools=Non
         progress(f'{spec.name} / {o.name}: proposals')
         pool,audit=pools[o.name] if pools else generate(o,rec.plane[:3],cfg)
         scene=Scene(cap,rec,o,cfg,planes)
+        if cfg.observed_closure_check:
+            from scipy.spatial import cKDTree
+            _p=rec.points[rec.labels==o.id];obs=(_p,cKDTree(_p));sweep_scene=scene
+            if cfg.closure_attached_points and hasattr(rec,'segment_labels'):
+                # User decision 2026-12-04: on the closing sweep toward the tool, non-tool points ATTACHED to it
+                # (same geometric segment as the tool, or no segment, and within the segmentation eps of a tool
+                # point) are the tool's unmasked rim, i.e. contact, not obstacle. Other segments (boxes, other
+                # tools) stay obstacles. The pose/approach environment gates are unchanged.
+                import copy
+                sl=rec.segment_labels;own=set(np.unique(sl[rec.labels==o.id]))-{0}
+                cand=np.flatnonzero((rec.labels==0)&((sl==0)|np.isin(sl,list(own))))
+                att=cand[np.isfinite(obs[1].query(rec.points[cand],distance_upper_bound=rec.segment_eps_m)[0])] if len(cand) else cand
+                keep=~np.isin(scene.keep_idx,att);sweep_scene=copy.copy(scene)
+                sweep_scene.points=scene.points[keep];sweep_scene.labels=scene.labels[keep];sweep_scene.centers=scene.centers[keep];sweep_scene.tree=cKDTree(sweep_scene.points)
+                attached_info=dict(points=int((~keep).sum()),eps_m=rec.segment_eps_m,tool_segments=sorted(int(x) for x in own),decision='user 2026-12-04')
         progress(f'{spec.name} / {o.name}: scene ready; screening candidates')
         selected,pruning=select(pool,g,cfg,scene,
             progress=lambda message: progress(f'{spec.name} / {o.name}: {message}'))
@@ -364,7 +453,15 @@ def plan_model(cap,rec,alignment,spec,cfg,out,planes=(),progress=print,pools=Non
             checks=dict(data_alignment=alignment[o.name],hardware_geometry=check(g.fit_error<1e-5,source='manufacturer URDF and CAD',aperture_fit_error_m=g.fit_error),kinematics=check(g.joint_limits[0]<=q<=g.joint_limits[1] and g.joint_limits[0]<=qo<=g.joint_limits[1],joint=q,open_joint=qo),contact_geometry=check(contact_valid,normal_alignment=c['fit'],criterion=('OPEN staging only: no target contact, not a grasp' if pose_phase!='contact_goal' else ('CAD-guided two-sided first-contact, not force closure' if attempt else ('UNVERIFIED: adaptive search budget excluded' if cfg.adaptive_closure_enabled else 'geometric opposing contacts, not force closure'))),adaptive_closure=adaptive),self_collision=g.self_collision(q),target_body=target or candidate_target_check(scene,g.parts(M,q,pad_shift),cfg,c['contacts']),environment=env or scene.clear(g.parts(M,q)),filter_policy=check(True if cfg.bbox_policy=='evidence' else None,policy=cfg.bbox_policy,halo_policy=cfg.halo_policy,scene_ablation=(cfg.halo_policy=='experimental_roi'),interpretation=('CONDITIONAL_ON_ASSUMED_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else 'OBSERVED_SCENE')))
             # Run closure and approach only if the final configuration is geometrically feasible.
             if all(checks[k]['status']=='PASS' for k in ['contact_geometry','self_collision','target_body','environment']):
-                checks['closure']=scene.closure(g,M,qo,q,contacts=c['contacts'] if cfg.target_contact_policy=='local_pad_witness' else None);_,tcp_open,_=g.contact_geometry(qo);traj=approach(scene,g,M,qo,cfg,C,tcp_open,contacts=c['contacts'] if cfg.target_contact_policy=='local_pad_witness' else None);checks['approach']={k:v for k,v in traj.items() if k not in ['samples','waypoints_world_m','world_from_mount_at_goal']}
+                checks['closure']=scene.closure(g,M,qo,q,contacts=c['contacts'] if cfg.target_contact_policy=='local_pad_witness' else None);
+                if cfg.observed_closure_check and checks['closure']['status']=='PASS':
+                    oc=observed_first_touch(g,M,q,*obs)
+                    if 'reason' not in oc:   # sweep from the planned to the observed first-touch aperture: environment + self only
+                        r=sweep_scene.closure(g,M,q,g.joint(oc['first_touch_aperture_m']),env_only=True)
+                        if sweep_scene is not scene:oc['attached_points_as_contact']=attached_info
+                        if r['status']!='PASS':oc['reason']='environment/self collision while closing to the observed contact';oc['sweep']=r
+                    checks['closure']=check(False,observed_closure=oc,planned_closure=checks['closure']) if 'reason' in oc else {**checks['closure'],'observed_closure':oc}
+                _,tcp_open,_=g.contact_geometry(qo);traj=approach(scene,g,M,qo,cfg,C,tcp_open,contacts=c['contacts'] if cfg.target_contact_policy=='local_pad_witness' else None);checks['approach']={k:v for k,v in traj.items() if k not in ['samples','waypoints_world_m','world_from_mount_at_goal']}
             else:
                 checks['closure']=check(None,reason='Final configuration rejected; closure not validated');checks['approach']=check(None,reason='Final configuration rejected; path not validated');traj=None
             status=verdict(checks,GATES)
@@ -383,7 +480,14 @@ def plan_model(cap,rec,alignment,spec,cfg,out,planes=(),progress=print,pools=Non
             actual_world_from_tcp=M@actual_tcp
             rows.append(dict(pose_phase=pose_phase,contact_basis=contact_basis,opt7_diagnostics=opt7_diag,static_pregrasp_search=staging,
                 opt6_contact_goal_optimization=goal_optimization,
-                id=f'{spec.name}__{o.name}__{i:03d}',hardware=spec.name,hardware_model=spec.model,object_instance=o.name,object_type=o.kind,status=status,validation_scope=('GEOMETRY_ONLY_OPEN_CAD_SURFACE_AND_EXPERIMENTAL_HALO_ABLATIONS' if cfg.target_body_model=='original_surface_ablation' and cfg.halo_policy=='experimental_roi' else ('GEOMETRY_ONLY_EXPERIMENTAL_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else 'GEOMETRY_ONLY_OBSERVED_SCENE_ANNOTATED_TARGET_MODEL')),required_checks=GATES,checks=checks,score=c['score'],score_definition='contact-normal alignment and centroid; OPT5 optional collision-screened pad-axis roll refinement; no physical score',nonpad_target_surface_clearance_m=c.get('_nonpad_target_surface_clearance_m'),approach_precheck_corridor_status=(c.get('_prechecked_corridor') or {}).get('status','UNVERIFIED'),world_from_tcp=actual_world_from_tcp,camera_from_tcp=C@actual_world_from_tcp,world_from_mount=M,camera_from_mount=C@M,joint=q,open_joint=qo,aperture_m=g.width(q),adaptive_CAD_closure=adaptive,certified_solid_target_collision=(bool(o.mesh.is_watertight) and cfg.halo_policy!='experimental_roi'),contacts_world_m=c['contacts'],contact_normals_world=c['normals'],ray_face_ids=c['faces'],tilt_degrees=c['tilt_deg'],opt5_refinement_deg=c.get('opt5_refinement_deg',0.),trajectory=traj,closure_trajectory=dict(status=checks['closure']['status'],samples=cl,executable=False),robot_reachability='UNVERIFIED',unknown_environment_volume='UNVERIFIED',original_mesh_audit=o.audit,target_collision_model=scene.target_model,target_model_audit=scene.target_model_audit,dynamics_evaluated=False,executable=False))
+                id=f'{spec.name}__{o.name}__{i:03d}',hardware=spec.name,hardware_model=spec.model,object_instance=o.name,object_type=o.kind,status=status,object_source=getattr(o,'source','annotated_cad'),validation_scope=('GEOMETRY_ONLY_OBSERVED_OCCLUSION_FILLED_TARGET'+('_EXPERIMENTAL_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else '') if getattr(o,'source','annotated_cad')=='observed' else 'GEOMETRY_ONLY_OPEN_CAD_SURFACE_AND_EXPERIMENTAL_HALO_ABLATIONS' if cfg.target_body_model=='original_surface_ablation' and cfg.halo_policy=='experimental_roi' else ('GEOMETRY_ONLY_EXPERIMENTAL_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else 'GEOMETRY_ONLY_OBSERVED_SCENE_ANNOTATED_TARGET_MODEL')),required_checks=GATES,checks=checks,score=c['score'],score_definition='contact-normal alignment and centroid; OPT5 optional collision-screened pad-axis roll refinement; no physical score',nonpad_target_surface_clearance_m=c.get('_nonpad_target_surface_clearance_m'),approach_precheck_corridor_status=(c.get('_prechecked_corridor') or {}).get('status','UNVERIFIED'),world_from_tcp=actual_world_from_tcp,camera_from_tcp=C@actual_world_from_tcp,world_from_mount=M,camera_from_mount=C@M,joint=q,open_joint=qo,aperture_m=g.width(q),adaptive_CAD_closure=adaptive,certified_solid_target_collision=(getattr(o,'source','annotated_cad')=='annotated_cad' and bool(o.mesh.is_watertight) and cfg.halo_policy!='experimental_roi'),contacts_world_m=c['contacts'],contact_normals_world=c['normals'],ray_face_ids=c['faces'],tilt_degrees=c['tilt_deg'],opt5_refinement_deg=c.get('opt5_refinement_deg',0.),trajectory=traj,closure_trajectory=dict(status=checks['closure']['status'],samples=cl,executable=False),robot_reachability='UNVERIFIED',unknown_environment_volume='UNVERIFIED',original_mesh_audit=o.audit,target_collision_model=scene.target_model,target_model_audit=scene.target_model_audit,dynamics_evaluated=False,executable=False))
+        if cfg.mechanics_report and getattr(o,'source','annotated_cad')=='observed':   # report-only; never a gate (requirement: mechanics ranking)
+            from .weightline import mechanics
+            gdir=-np.asarray(rec.plane[:3],float)
+            for r in rows:
+                if r['object_instance']==o.name and 'mechanics' not in r:
+                    try:r['mechanics']=mechanics(r['contacts_world_m'],gdir,o.audit['properties'],spec.grip_force_n,spec.payload_max_kg,cfg.transport_acceleration_max_m_s2)
+                    except ValueError as e:r['mechanics']=dict(report_only=True,slip_status='UNVERIFIED',slip_reason=f'degenerate contacts: {e}')
         progress(f'{spec.name} / {o.name}: {len(selected)} tested, geometry PASS {sum(r["status"]=="PASS" for r in rows if r["object_instance"]==o.name and r["hardware"]==spec.name)}, environment PASS {sum(r["checks"]["environment"]["status"]=="PASS" for r in rows if r["object_instance"]==o.name and r["hardware"]==spec.name)}')
         save(Path(out)/(spec.name+'_candidates.json'),rows)
     save(Path(out)/(spec.name+'_generation.json'),generation);save(Path(out)/(spec.name+'_timing.json'),dict(seconds=time.perf_counter()-start,candidates=len(rows)));return rows

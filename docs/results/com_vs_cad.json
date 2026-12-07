@@ -1,0 +1,578 @@
+[
+ {
+  "scene": "0000",
+  "target": "Pliers_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 48.617125,
+  "volume_cm3": {
+   "table_filled": 141.82150201141516,
+   "mass_model": 141.66939435810065
+  },
+  "radius_mm": {
+   "centroid_rule": 3.099160728769491,
+   "max_rule": 3.099160728769491
+  },
+  "error3d_mm": 2.136167357630077,
+  "mass_model_info": {
+   "points_used": 3974,
+   "isolated_points_dropped": 2,
+   "section_width_m": 0.008076927445067212,
+   "sections": 21,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 1.9226172993458546,
+   "vertical_mm": 0.8433563600993957
+  },
+  "mass_model": {
+   "horizontal_mm": 1.9608580760467225,
+   "vertical_mm": 0.8474942981558118
+  },
+  "centroid": {
+   "horizontal_mm": 3.5067238151602917,
+   "vertical_mm": 1.0785579257237476
+  }
+ },
+ {
+  "scene": "0000",
+  "target": "Pliers_002",
+  "cad_watertight": false,
+  "cad_volume_cm3": 48.812250000000006,
+  "volume_cm3": {
+   "table_filled": 312.26663152401267,
+   "mass_model": 132.80331334390073
+  },
+  "radius_mm": {
+   "centroid_rule": 7.4044452603128175,
+   "max_rule": 23.014658672462787
+  },
+  "error3d_mm": 7.691556898182961,
+  "mass_model_info": {
+   "points_used": 3027,
+   "isolated_points_dropped": 35,
+   "section_width_m": 0.008076927445067212,
+   "sections": 19,
+   "sections_above_base": 14,
+   "max_section_bottom_m": 0.06242728227733235,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 13.062932672365854,
+   "vertical_mm": 8.570964323072909
+  },
+  "mass_model": {
+   "horizontal_mm": 7.430603420370015,
+   "vertical_mm": 1.9864995160259513
+  },
+  "centroid": {
+   "horizontal_mm": 3.174812313689402,
+   "vertical_mm": 2.091041464034425
+  }
+ },
+ {
+  "scene": "0000",
+  "target": "Rachet_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 29.38125,
+  "volume_cm3": {
+   "table_filled": 56.69580635043562,
+   "mass_model": 56.41404910772868
+  },
+  "radius_mm": {
+   "centroid_rule": 6.109041444016739,
+   "max_rule": 6.109041444016739
+  },
+  "error3d_mm": 8.659269947489248,
+  "mass_model_info": {
+   "points_used": 910,
+   "isolated_points_dropped": 4,
+   "section_width_m": 0.008076927445067212,
+   "sections": 17,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 6.623593412323391,
+   "vertical_mm": 5.155585635485857
+  },
+  "mass_model": {
+   "horizontal_mm": 6.959062836124616,
+   "vertical_mm": 5.153096201931385
+  },
+  "centroid": {
+   "horizontal_mm": 7.516548921249546,
+   "vertical_mm": 9.58597743914107
+  }
+ },
+ {
+  "scene": "0000",
+  "target": "Screwdriver_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 52.621500000000005,
+  "volume_cm3": {
+   "table_filled": 134.6221045305389,
+   "mass_model": 116.48723953381361
+  },
+  "radius_mm": {
+   "centroid_rule": 4.660649823093241,
+   "max_rule": 13.53636221296456
+  },
+  "error3d_mm": 8.163093368410314,
+  "mass_model_info": {
+   "points_used": 2184,
+   "isolated_points_dropped": 100,
+   "section_width_m": 0.008076927445067212,
+   "sections": 25,
+   "sections_above_base": 10,
+   "max_section_bottom_m": 0.01970081770470411,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 20.160620082080104,
+   "vertical_mm": 0.7923084579216609
+  },
+  "mass_model": {
+   "horizontal_mm": 8.162821921835357,
+   "vertical_mm": 0.06657036719580996
+  },
+  "centroid": {
+   "horizontal_mm": 9.377732094512295,
+   "vertical_mm": 2.9627576008808187
+  }
+ },
+ {
+  "scene": "0001",
+  "target": "Pliers_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 48.39125,
+  "volume_cm3": {
+   "table_filled": 290.4281875717386,
+   "mass_model": 115.29254199665053
+  },
+  "radius_mm": {
+   "centroid_rule": 4.934812777100254,
+   "max_rule": 20.723465103841637
+  },
+  "error3d_mm": 2.817316240284483,
+  "mass_model_info": {
+   "points_used": 2714,
+   "isolated_points_dropped": 5,
+   "section_width_m": 0.007839649371411852,
+   "sections": 19,
+   "sections_above_base": 15,
+   "max_section_bottom_m": 0.06119765246358111,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 14.541075495562474,
+   "vertical_mm": 8.32780032736395
+  },
+  "mass_model": {
+   "horizontal_mm": 2.365651388200187,
+   "vertical_mm": 1.530021015305746
+  },
+  "centroid": {
+   "horizontal_mm": 0.8449082974258095,
+   "vertical_mm": 4.335896851280549
+  }
+ },
+ {
+  "scene": "0001",
+  "target": "Pliers_002",
+  "cad_watertight": false,
+  "cad_volume_cm3": 48.8585,
+  "volume_cm3": {
+   "table_filled": 260.88974923680854,
+   "mass_model": 125.33676854754064
+  },
+  "radius_mm": {
+   "centroid_rule": 3.350584816673154,
+   "max_rule": 19.745984813562117
+  },
+  "error3d_mm": 4.503821534444225,
+  "mass_model_info": {
+   "points_used": 2670,
+   "isolated_points_dropped": 44,
+   "section_width_m": 0.007839649371411852,
+   "sections": 19,
+   "sections_above_base": 12,
+   "max_section_bottom_m": 0.05765529276269732,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 14.924885304731083,
+   "vertical_mm": 4.586894284821087
+  },
+  "mass_model": {
+   "horizontal_mm": 4.214401408311719,
+   "vertical_mm": 1.5884675582912398
+  },
+  "centroid": {
+   "horizontal_mm": 4.864841267235928,
+   "vertical_mm": 3.288629000405106
+  }
+ },
+ {
+  "scene": "0001",
+  "target": "Rachet_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 29.320875,
+  "volume_cm3": {
+   "table_filled": 63.73193156499672,
+   "mass_model": 63.73193156499672
+  },
+  "radius_mm": {
+   "centroid_rule": 4.3614028696583045,
+   "max_rule": 4.3614028696583045
+  },
+  "error3d_mm": 3.0046234191898322,
+  "mass_model_info": {
+   "points_used": 1591,
+   "isolated_points_dropped": 0,
+   "section_width_m": 0.007839649371411852,
+   "sections": 18,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 0.28142116086776353,
+   "vertical_mm": 2.9914150533417856
+  },
+  "mass_model": {
+   "horizontal_mm": 0.28142116086776353,
+   "vertical_mm": 2.9914150533417856
+  },
+  "centroid": {
+   "horizontal_mm": 2.3245353279389587,
+   "vertical_mm": 4.461945671912971
+  }
+ },
+ {
+  "scene": "0001",
+  "target": "Screwdriver_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 52.5055,
+  "volume_cm3": {
+   "table_filled": 95.68817472146594,
+   "mass_model": 94.57383689100683
+  },
+  "radius_mm": {
+   "centroid_rule": 4.9282434844280125,
+   "max_rule": 4.9282434844280125
+  },
+  "error3d_mm": 1.640268735600768,
+  "mass_model_info": {
+   "points_used": 2013,
+   "isolated_points_dropped": 39,
+   "section_width_m": 0.007839649371411852,
+   "sections": 17,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 1.0351163514835902,
+   "vertical_mm": 1.4023078877796589
+  },
+  "mass_model": {
+   "horizontal_mm": 0.8201226813857245,
+   "vertical_mm": 1.4205211411542003
+  },
+  "centroid": {
+   "horizontal_mm": 2.360313725399106,
+   "vertical_mm": 3.4186148209688842
+  }
+ },
+ {
+  "scene": "0002",
+  "target": "Pliers_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 48.76425,
+  "volume_cm3": {
+   "table_filled": 150.46989823864052,
+   "mass_model": 150.46989823864052
+  },
+  "radius_mm": {
+   "centroid_rule": 4.170314208798455,
+   "max_rule": 4.170314208798455
+  },
+  "error3d_mm": 3.805850659937848,
+  "mass_model_info": {
+   "points_used": 3654,
+   "isolated_points_dropped": 0,
+   "section_width_m": 0.008683200960502777,
+   "sections": 19,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 2.835714244588604,
+   "vertical_mm": 2.5383506394481117
+  },
+  "mass_model": {
+   "horizontal_mm": 2.835714244588604,
+   "vertical_mm": 2.5383506394481117
+  },
+  "centroid": {
+   "horizontal_mm": 1.5911167240471147,
+   "vertical_mm": 4.426705563079449
+  }
+ },
+ {
+  "scene": "0002",
+  "target": "Pliers_002",
+  "cad_watertight": false,
+  "cad_volume_cm3": 48.7545,
+  "volume_cm3": {
+   "table_filled": 127.29193120977766,
+   "mass_model": 127.29193120977766
+  },
+  "radius_mm": {
+   "centroid_rule": 3.291848074112148,
+   "max_rule": 3.291848074112148
+  },
+  "error3d_mm": 3.581193934402207,
+  "mass_model_info": {
+   "points_used": 3528,
+   "isolated_points_dropped": 0,
+   "section_width_m": 0.008683200960502777,
+   "sections": 19,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 2.3112280879328213,
+   "vertical_mm": 2.7355392012087036
+  },
+  "mass_model": {
+   "horizontal_mm": 2.3112280879328213,
+   "vertical_mm": 2.7355392012087036
+  },
+  "centroid": {
+   "horizontal_mm": 1.2224154201161788,
+   "vertical_mm": 3.0933788090270293
+  }
+ },
+ {
+  "scene": "0002",
+  "target": "Rachet_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 29.388875000000002,
+  "volume_cm3": {
+   "table_filled": 72.14398201074523,
+   "mass_model": 72.14398201074523
+  },
+  "radius_mm": {
+   "centroid_rule": 2.8314854822674453,
+   "max_rule": 2.8314854822674453
+  },
+  "error3d_mm": 4.948639083096121,
+  "mass_model_info": {
+   "points_used": 1923,
+   "isolated_points_dropped": 0,
+   "section_width_m": 0.008683200960502777,
+   "sections": 16,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 1.9846741129858447,
+   "vertical_mm": 4.5332215299928
+  },
+  "mass_model": {
+   "horizontal_mm": 1.9846741129858447,
+   "vertical_mm": 4.5332215299928
+  },
+  "centroid": {
+   "horizontal_mm": 1.2418891613873657,
+   "vertical_mm": 5.186129959530045
+  }
+ },
+ {
+  "scene": "0002",
+  "target": "Screwdriver_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 52.554625,
+  "volume_cm3": {
+   "table_filled": 113.46581731881389,
+   "mass_model": 113.46581731881389
+  },
+  "radius_mm": {
+   "centroid_rule": 6.359876473358568,
+   "max_rule": 6.359876473358568
+  },
+  "error3d_mm": 6.095434708145994,
+  "mass_model_info": {
+   "points_used": 2380,
+   "isolated_points_dropped": 0,
+   "section_width_m": 0.008683200960502777,
+   "sections": 22,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 5.788072850218527,
+   "vertical_mm": 1.911161155380155
+  },
+  "mass_model": {
+   "horizontal_mm": 5.788072850218527,
+   "vertical_mm": 1.911161155380155
+  },
+  "centroid": {
+   "horizontal_mm": 10.017776927176461,
+   "vertical_mm": 4.271988634642476
+  }
+ },
+ {
+  "scene": "0007",
+  "target": "Pliers_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 48.7575,
+  "volume_cm3": {
+   "table_filled": 190.26698580621238,
+   "mass_model": 182.30299419365653
+  },
+  "radius_mm": {
+   "centroid_rule": 7.171019685916406,
+   "max_rule": 7.171019685916406
+  },
+  "error3d_mm": 1.6476689125350623,
+  "mass_model_info": {
+   "points_used": 5204,
+   "isolated_points_dropped": 7,
+   "section_width_m": 0.00856745861981418,
+   "sections": 20,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 6.496587454975765,
+   "vertical_mm": 1.9228501508841755
+  },
+  "mass_model": {
+   "horizontal_mm": 1.6114099009068512,
+   "vertical_mm": 0.34376005671666904
+  },
+  "centroid": {
+   "horizontal_mm": 5.243382171953781,
+   "vertical_mm": 0.6518827654168551
+  }
+ },
+ {
+  "scene": "0007",
+  "target": "Pliers_002",
+  "cad_watertight": false,
+  "cad_volume_cm3": 48.627750000000006,
+  "volume_cm3": {
+   "table_filled": 184.3620546410771,
+   "mass_model": 180.40190384016665
+  },
+  "radius_mm": {
+   "centroid_rule": 6.061777977459437,
+   "max_rule": 6.061777977459437
+  },
+  "error3d_mm": 4.7564946833146236,
+  "mass_model_info": {
+   "points_used": 5198,
+   "isolated_points_dropped": 5,
+   "section_width_m": 0.00856745861981418,
+   "sections": 20,
+   "sections_above_base": 1,
+   "max_section_bottom_m": 0.012951548694861481,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 6.85087857787308,
+   "vertical_mm": 0.9828975440692931
+  },
+  "mass_model": {
+   "horizontal_mm": 4.588197524663543,
+   "vertical_mm": 1.2540674411974857
+  },
+  "centroid": {
+   "horizontal_mm": 0.16787990756360302,
+   "vertical_mm": 1.3786266606252575
+  }
+ },
+ {
+  "scene": "0007",
+  "target": "Rachet_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 29.238,
+  "volume_cm3": {
+   "table_filled": 84.87567631893515,
+   "mass_model": 78.20874362332984
+  },
+  "radius_mm": {
+   "centroid_rule": 6.149367882518752,
+   "max_rule": 6.750241122787164
+  },
+  "error3d_mm": 4.40335370860854,
+  "mass_model_info": {
+   "points_used": 1770,
+   "isolated_points_dropped": 30,
+   "section_width_m": 0.00856745861981418,
+   "sections": 18,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 5.603033290110993,
+   "vertical_mm": 4.2144137414602305
+  },
+  "mass_model": {
+   "horizontal_mm": 3.8145009514392556,
+   "vertical_mm": 2.199796893939437
+  },
+  "centroid": {
+   "horizontal_mm": 8.370743704814275,
+   "vertical_mm": 2.9126979596656053
+  }
+ },
+ {
+  "scene": "0007",
+  "target": "Screwdriver_001",
+  "cad_watertight": false,
+  "cad_volume_cm3": 52.605125,
+  "volume_cm3": {
+   "table_filled": 124.79192034570545,
+   "mass_model": 124.68114983005718
+  },
+  "radius_mm": {
+   "centroid_rule": 3.5542226288924903,
+   "max_rule": 3.5542226288924903
+  },
+  "error3d_mm": 1.1197373405482325,
+  "mass_model_info": {
+   "points_used": 3179,
+   "isolated_points_dropped": 1,
+   "section_width_m": 0.00856745861981418,
+   "sections": 16,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 0.3392891102102532,
+   "vertical_mm": 1.0511932506000583
+  },
+  "mass_model": {
+   "horizontal_mm": 0.36584070300780924,
+   "vertical_mm": 1.0582874334701233
+  },
+  "centroid": {
+   "horizontal_mm": 1.8289571042617088,
+   "vertical_mm": 1.0918277795442404
+  }
+ }
+]

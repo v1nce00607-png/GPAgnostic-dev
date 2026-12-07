@@ -1,0 +1,614 @@
+[
+ {
+  "scene": "lw0000",
+  "target": "eppendorf_tarto_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 113.33240881973506,
+  "volume_cm3": {
+   "table_filled": 194.8745502173694,
+   "mass_model": 194.75787851495298
+  },
+  "radius_mm": {
+   "centroid_rule": 3.633315711554276,
+   "max_rule": 3.633315711554276
+  },
+  "error3d_mm": 6.156771721607192,
+  "mass_model_info": {
+   "points_used": 7926,
+   "isolated_points_dropped": 6,
+   "section_width_m": 0.007992016179358205,
+   "sections": 18,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 1.3715485604897923,
+   "vertical_mm": 5.999199321962463
+  },
+  "mass_model": {
+   "horizontal_mm": 1.3687039100523846,
+   "vertical_mm": 6.002706692700326
+  },
+  "centroid": {
+   "horizontal_mm": 1.4320001675453415,
+   "vertical_mm": 4.440942672322558
+  }
+ },
+ {
+  "scene": "lw0000",
+  "target": "Slide_holder_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 119.38019108141604,
+  "volume_cm3": {
+   "table_filled": 259.1412479953006,
+   "mass_model": 253.9824418827793
+  },
+  "radius_mm": {
+   "centroid_rule": 8.782624048463713,
+   "max_rule": 8.782624048463713
+  },
+  "error3d_mm": 1.368990261493157,
+  "mass_model_info": {
+   "points_used": 3648,
+   "isolated_points_dropped": 5,
+   "section_width_m": 0.007992016179358205,
+   "sections": 11,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 3.7311828462547414,
+   "vertical_mm": 0.7536196398748182
+  },
+  "mass_model": {
+   "horizontal_mm": 1.3268641450740168,
+   "vertical_mm": 0.3369953658139835
+  },
+  "centroid": {
+   "horizontal_mm": 2.9846593110056987,
+   "vertical_mm": 7.4216291381588215
+  }
+ },
+ {
+  "scene": "lw0000",
+  "target": "Slide_holder_002",
+  "cad_watertight": true,
+  "cad_volume_cm3": 119.38019108141661,
+  "volume_cm3": {
+   "table_filled": 306.83968230236934,
+   "mass_model": 257.97680959298924
+  },
+  "radius_mm": {
+   "centroid_rule": 6.753327579994549,
+   "max_rule": 16.901634184026964
+  },
+  "error3d_mm": 2.4203865118164685,
+  "mass_model_info": {
+   "points_used": 3903,
+   "isolated_points_dropped": 69,
+   "section_width_m": 0.007992016179358205,
+   "sections": 15,
+   "sections_above_base": 3,
+   "max_section_bottom_m": 0.08332071171930203,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 17.131219323032195,
+   "vertical_mm": 3.512573101841236
+  },
+  "mass_model": {
+   "horizontal_mm": 2.0974006871053983,
+   "vertical_mm": 1.2079657380542284
+  },
+  "centroid": {
+   "horizontal_mm": 2.6179352427557223,
+   "vertical_mm": 6.269314523367674
+  }
+ },
+ {
+  "scene": "lw0000",
+  "target": "Tube_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 76.94137163675718,
+  "volume_cm3": {
+   "table_filled": 132.98680030837377,
+   "mass_model": 125.84910989507368
+  },
+  "radius_mm": {
+   "centroid_rule": 7.002116386564264,
+   "max_rule": 7.002116386564264
+  },
+  "error3d_mm": 5.999178439337191,
+  "mass_model_info": {
+   "points_used": 3472,
+   "isolated_points_dropped": 12,
+   "section_width_m": 0.007992016179358205,
+   "sections": 16,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 8.056983793471362,
+   "vertical_mm": 5.234688800889289
+  },
+  "mass_model": {
+   "horizontal_mm": 4.244870895545552,
+   "vertical_mm": 4.239246752332131
+  },
+  "centroid": {
+   "horizontal_mm": 5.701572353004824,
+   "vertical_mm": 3.117491103317933
+  }
+ },
+ {
+  "scene": "lw0000",
+  "target": "TubeHolder_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 216.56175205003794,
+  "volume_cm3": {
+   "table_filled": 1200.5324009299236,
+   "mass_model": 1177.8012361862686
+  },
+  "radius_mm": {
+   "centroid_rule": 9.851027493920462,
+   "max_rule": 9.851027493920462
+  },
+  "error3d_mm": 2.8947709455647987,
+  "mass_model_info": {
+   "points_used": 16667,
+   "isolated_points_dropped": 28,
+   "section_width_m": 0.007992016179358205,
+   "sections": 24,
+   "sections_above_base": 1,
+   "max_section_bottom_m": 0.07599022485328646,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 2.262278835227967,
+   "vertical_mm": 2.4440723634503865
+  },
+  "mass_model": {
+   "horizontal_mm": 1.2481031998826442,
+   "vertical_mm": 2.611883846906065
+  },
+  "centroid": {
+   "horizontal_mm": 4.875458877851871,
+   "vertical_mm": 9.867529047683304
+  }
+ },
+ {
+  "scene": "lw0004",
+  "target": "eppendorf_tarto_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 113.33240881973535,
+  "volume_cm3": {
+   "table_filled": 191.87909401657527,
+   "mass_model": 183.12418892722047
+  },
+  "radius_mm": {
+   "centroid_rule": 7.667895312213215,
+   "max_rule": 7.667895312213215
+  },
+  "error3d_mm": 18.474963407228763,
+  "mass_model_info": {
+   "points_used": 6268,
+   "isolated_points_dropped": 24,
+   "section_width_m": 0.007900890643180187,
+   "sections": 18,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 7.267769928053582,
+   "vertical_mm": 17.564675901715656
+  },
+  "mass_model": {
+   "horizontal_mm": 8.19358771703571,
+   "vertical_mm": 16.558665200482903
+  },
+  "centroid": {
+   "horizontal_mm": 9.679301076968413,
+   "vertical_mm": 10.862936197572997
+  }
+ },
+ {
+  "scene": "lw0004",
+  "target": "Slide_holder_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 119.38019108141641,
+  "volume_cm3": {
+   "table_filled": 289.3996990479407,
+   "mass_model": 262.59740314571866
+  },
+  "radius_mm": {
+   "centroid_rule": 11.295299799217974,
+   "max_rule": 11.295299799217974
+  },
+  "error3d_mm": 2.4179594305687435,
+  "mass_model_info": {
+   "points_used": 3973,
+   "isolated_points_dropped": 86,
+   "section_width_m": 0.007900890643180187,
+   "sections": 12,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 8.311871014628212,
+   "vertical_mm": 0.09133129989472977
+  },
+  "mass_model": {
+   "horizontal_mm": 1.7481481027362908,
+   "vertical_mm": 1.6704807747399637
+  },
+  "centroid": {
+   "horizontal_mm": 4.091296397000808,
+   "vertical_mm": 7.758687099225235
+  }
+ },
+ {
+  "scene": "lw0004",
+  "target": "Slide_holder_002",
+  "cad_watertight": true,
+  "cad_volume_cm3": 119.38019108141664,
+  "volume_cm3": {
+   "table_filled": 269.3451025394825,
+   "mass_model": 265.0456662813468
+  },
+  "radius_mm": {
+   "centroid_rule": 9.687192938335015,
+   "max_rule": 9.687192938335015
+  },
+  "error3d_mm": 3.3999836483034107,
+  "mass_model_info": {
+   "points_used": 4439,
+   "isolated_points_dropped": 28,
+   "section_width_m": 0.007900890643180187,
+   "sections": 12,
+   "sections_above_base": 1,
+   "max_section_bottom_m": 0.03645477396490815,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 2.8698239461154906,
+   "vertical_mm": 1.545224076328124
+  },
+  "mass_model": {
+   "horizontal_mm": 2.8192004056754247,
+   "vertical_mm": 1.900525685532845
+  },
+  "centroid": {
+   "horizontal_mm": 5.2986685356953265,
+   "vertical_mm": 9.393491784962988
+  }
+ },
+ {
+  "scene": "lw0004",
+  "target": "Tube_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 76.94133833639428,
+  "volume_cm3": {
+   "table_filled": 109.87902230900957,
+   "mass_model": 109.14426111520565
+  },
+  "radius_mm": {
+   "centroid_rule": 7.181717504773088,
+   "max_rule": 7.181717504773088
+  },
+  "error3d_mm": 7.570896017580922,
+  "mass_model_info": {
+   "points_used": 3120,
+   "isolated_points_dropped": 22,
+   "section_width_m": 0.007900890643180187,
+   "sections": 16,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 6.245917810476691,
+   "vertical_mm": 4.702933651294961
+  },
+  "mass_model": {
+   "horizontal_mm": 5.954006333536786,
+   "vertical_mm": 4.676352755003251
+  },
+  "centroid": {
+   "horizontal_mm": 3.3801182872130204,
+   "vertical_mm": 2.5540644729212874
+  }
+ },
+ {
+  "scene": "lw0004",
+  "target": "Tube_002",
+  "cad_watertight": true,
+  "cad_volume_cm3": 76.94133833639441,
+  "volume_cm3": {
+   "table_filled": 132.7007346434179,
+   "mass_model": 132.0923108201164
+  },
+  "radius_mm": {
+   "centroid_rule": 7.349718372854657,
+   "max_rule": 7.349718372854657
+  },
+  "error3d_mm": 7.915995049208707,
+  "mass_model_info": {
+   "points_used": 4253,
+   "isolated_points_dropped": 16,
+   "section_width_m": 0.007900890643180187,
+   "sections": 17,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 2.7886337550946485,
+   "vertical_mm": 7.425359393896449
+  },
+  "mass_model": {
+   "horizontal_mm": 2.696360691734475,
+   "vertical_mm": 7.442621624076152
+  },
+  "centroid": {
+   "horizontal_mm": 4.721417059435673,
+   "vertical_mm": 5.185168004016288
+  }
+ },
+ {
+  "scene": "lw0004",
+  "target": "TubeHolder_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 216.56175205003825,
+  "volume_cm3": {
+   "table_filled": 1207.1000066319666,
+   "mass_model": 1198.9587335701049
+  },
+  "radius_mm": {
+   "centroid_rule": 12.844835126571505,
+   "max_rule": 12.844835126571505
+  },
+  "error3d_mm": 3.1935147858087256,
+  "mass_model_info": {
+   "points_used": 14690,
+   "isolated_points_dropped": 190,
+   "section_width_m": 0.007900890643180187,
+   "sections": 24,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 1.23043514013019,
+   "vertical_mm": 3.1258028808258027
+  },
+  "mass_model": {
+   "horizontal_mm": 0.7352846306713781,
+   "vertical_mm": 3.1077151090596136
+  },
+  "centroid": {
+   "horizontal_mm": 5.816122633793246,
+   "vertical_mm": 12.84508345685165
+  }
+ },
+ {
+  "scene": "lw0006",
+  "target": "eppendorf_tarto_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 113.33240881973529,
+  "volume_cm3": {
+   "table_filled": 250.08719289618142,
+   "mass_model": 248.9253275605478
+  },
+  "radius_mm": {
+   "centroid_rule": 4.994384677256327,
+   "max_rule": 4.994384677256327
+  },
+  "error3d_mm": 13.28619118884834,
+  "mass_model_info": {
+   "points_used": 8402,
+   "isolated_points_dropped": 5,
+   "section_width_m": 0.008229835150554688,
+   "sections": 18,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 4.5803178611405855,
+   "vertical_mm": 12.554029907171717
+  },
+  "mass_model": {
+   "horizontal_mm": 4.41628663859393,
+   "vertical_mm": 12.53073376272946
+  },
+  "centroid": {
+   "horizontal_mm": 2.452993559743825,
+   "vertical_mm": 9.867408754775962
+  }
+ },
+ {
+  "scene": "lw0006",
+  "target": "Slide_holder_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 119.38019108141626,
+  "volume_cm3": {
+   "table_filled": 273.12273729495655,
+   "mass_model": 272.46324815336214
+  },
+  "radius_mm": {
+   "centroid_rule": 7.790697498516845,
+   "max_rule": 7.790697498516845
+  },
+  "error3d_mm": 2.4377036723230696,
+  "mass_model_info": {
+   "points_used": 4181,
+   "isolated_points_dropped": 54,
+   "section_width_m": 0.008229835150554688,
+   "sections": 11,
+   "sections_above_base": 0,
+   "max_section_bottom_m": 0.0,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 1.8428426953786778,
+   "vertical_mm": 1.527704187743871
+  },
+  "mass_model": {
+   "horizontal_mm": 1.8754766540050503,
+   "vertical_mm": 1.5572368202490592
+  },
+  "centroid": {
+   "horizontal_mm": 3.5537378608986194,
+   "vertical_mm": 7.473021740611496
+  }
+ },
+ {
+  "scene": "lw0006",
+  "target": "Slide_holder_002",
+  "cad_watertight": true,
+  "cad_volume_cm3": 119.38019108141658,
+  "volume_cm3": {
+   "table_filled": 262.2183710867081,
+   "mass_model": 258.6470867270396
+  },
+  "radius_mm": {
+   "centroid_rule": 5.96626446826811,
+   "max_rule": 5.96626446826811
+  },
+  "error3d_mm": 1.5717147951303014,
+  "mass_model_info": {
+   "points_used": 4107,
+   "isolated_points_dropped": 8,
+   "section_width_m": 0.008229835150554688,
+   "sections": 11,
+   "sections_above_base": 1,
+   "max_section_bottom_m": 0.031060027149853786,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 0.9206140349430061,
+   "vertical_mm": 0.1901339640020131
+  },
+  "mass_model": {
+   "horizontal_mm": 1.4926552290374073,
+   "vertical_mm": 0.4922070341419044
+  },
+  "centroid": {
+   "horizontal_mm": 2.9793701872222784,
+   "vertical_mm": 4.641338980851538
+  }
+ },
+ {
+  "scene": "lw0006",
+  "target": "Tube_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 76.94133833639444,
+  "volume_cm3": {
+   "table_filled": 142.94156173543197,
+   "mass_model": 128.26441355973603
+  },
+  "radius_mm": {
+   "centroid_rule": 6.34198910846329,
+   "max_rule": 6.34198910846329
+  },
+  "error3d_mm": 3.4879939568198997,
+  "mass_model_info": {
+   "points_used": 2744,
+   "isolated_points_dropped": 63,
+   "section_width_m": 0.008229835150554688,
+   "sections": 18,
+   "sections_above_base": 2,
+   "max_section_bottom_m": 0.02108497548645466,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 2.1212126383209635,
+   "vertical_mm": 2.906262536355277
+  },
+  "mass_model": {
+   "horizontal_mm": 1.4314378770125387,
+   "vertical_mm": 3.180736934590155
+  },
+  "centroid": {
+   "horizontal_mm": 5.8067280247994795,
+   "vertical_mm": 4.2494587383147335
+  }
+ },
+ {
+  "scene": "lw0006",
+  "target": "Tube_002",
+  "cad_watertight": true,
+  "cad_volume_cm3": 76.94139785676154,
+  "volume_cm3": {
+   "table_filled": 167.78336950043936,
+   "mass_model": 166.9250695278098
+  },
+  "radius_mm": {
+   "centroid_rule": 1.7863031704210413,
+   "max_rule": 1.7863031704210413
+  },
+  "error3d_mm": 8.236624186943011,
+  "mass_model_info": {
+   "points_used": 3235,
+   "isolated_points_dropped": 1,
+   "section_width_m": 0.008229835150554688,
+   "sections": 6,
+   "sections_above_base": 1,
+   "max_section_bottom_m": 0.014934659974055187,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 2.024231635736375,
+   "vertical_mm": 8.179934736316236
+  },
+  "mass_model": {
+   "horizontal_mm": 2.0369947048473667,
+   "vertical_mm": 7.980766289608938
+  },
+  "centroid": {
+   "horizontal_mm": 2.145672957491058,
+   "vertical_mm": 8.195129058460777
+  }
+ },
+ {
+  "scene": "lw0006",
+  "target": "TubeHolder_001",
+  "cad_watertight": true,
+  "cad_volume_cm3": 216.56175205003854,
+  "volume_cm3": {
+   "table_filled": 1083.4014589746912,
+   "mass_model": 1061.5422303573525
+  },
+  "radius_mm": {
+   "centroid_rule": 13.82299215792094,
+   "max_rule": 13.82299215792094
+  },
+  "error3d_mm": 3.744043786804322,
+  "mass_model_info": {
+   "points_used": 14641,
+   "isolated_points_dropped": 146,
+   "section_width_m": 0.008229835150554688,
+   "sections": 14,
+   "sections_above_base": 1,
+   "max_section_bottom_m": 0.009836247014240351,
+   "fill_policy": "per major-axis section: lowest observed point to top (base if within table_t + cell)"
+  },
+  "table_filled": {
+   "horizontal_mm": 2.9570487008273156,
+   "vertical_mm": 2.24650193882484
+  },
+  "mass_model": {
+   "horizontal_mm": 2.6709544862688874,
+   "vertical_mm": 2.623712257429948
+  },
+  "centroid": {
+   "horizontal_mm": 12.224038850829979,
+   "vertical_mm": 10.039072695465347
+  }
+ }
+]

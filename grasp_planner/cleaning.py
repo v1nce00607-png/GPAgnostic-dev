@@ -8,16 +8,27 @@ from sklearn.cluster import DBSCAN
 from .models import transform,save,unit
 from .reconstruction import Reconstruction
 
-def preprocess(depth,mask,cfg):
+def preprocess(depth,mask,cfg,fx=None,quantum=0.):
     valid=depth>0;hi=maximum_filter(depth,size=3);lo=minimum_filter(np.where(valid,depth,np.inf),size=3)
-    edge=(hi-lo)>cfg.depth_jump_m
+    info={}
+    if cfg.depth_jump_adaptive and fx:
+        # Flying pixels: a 3x3 depth range larger than a legitimate surface can produce. Per pixel (depth_jump in
+        # adaptive_params): w*(z/f)*tan(theta_max) + z(alpha)*sqrt2*sigma_z, w=2 px. sigma_z MEASURED per frame from
+        # the second difference along rows (smooth surface: var = 6 sigma^2; median is robust to the edges).
+        from scipy.stats import norm
+        d2=depth[:,2:]-2*depth[:,1:-1]+depth[:,:-2];ok2=valid[:,2:]&valid[:,1:-1]&valid[:,:-2]
+        sz=max(float(1.4826*np.median(np.abs(d2[ok2]))/np.sqrt(6)) if ok2.any() else 0.,quantum/np.sqrt(12))   # floor: depth quantization noise
+        thr=2*depth/fx*np.tan(np.radians(cfg.depth_max_incidence_deg))+norm.isf(cfg.segmentation_alpha)*np.sqrt(2)*sz
+        edge=(hi-lo)>thr;info=dict(sigma_z_m=sz,median_jump_threshold_m=float(np.median(thr[valid])) if valid.any() else None)
+    else:
+        edge=(hi-lo)>cfg.depth_jump_m
     labels=mask.copy()
     if cfg.mask_erosion_px:
         for label in np.unique(mask):
             if label==0:continue
             core=binary_erosion(mask==label,iterations=cfg.mask_erosion_px)
             labels[(mask==label)&~core]=0
-    return (~edge)&valid&(mask==labels),labels,{'depth_jump_rejected_pixels':int(sum(edge.ravel()&valid.ravel())),'mask_border_unlabelled_pixels':int(sum((mask!=labels).ravel()))}
+    return (~edge)&valid&(mask==labels),labels,{'depth_jump_rejected_pixels':int(sum(edge.ravel()&valid.ravel())),'mask_border_unlabelled_pixels':int(sum((mask!=labels).ravel())),**info}
 
 def relabel_dominance(own,competitor,occupied,free,cfg):
     """Return mask of independently supported, non-conflicted target assignments.
@@ -153,7 +164,8 @@ def filter_scene(cap,rec,cfg,out,progress=print):
         d=cKDTree(o.mesh.vertices).query(p[ix],workers=1)[0];ix=ix[d<cfg.relabel_band_m+.003]
         for a in range(0,len(ix),1000):
             jj=ix[a:a+1000];dist[jj,j]=trimesh.proximity.closest_point(o.mesh,p[jj])[1]
-    near_surface=bg&(dist.min(1)<=cfg.relabel_band_m);low=bg&(rec.counts<cfg.filter_min_views)
+    # No objects (CAD-independent mode, cleaning runs before segmentation): nothing to relabel.
+    near_surface=bg&(dist.min(1)<=cfg.relabel_band_m) if cap.objects else np.zeros(n,bool);low=bg&(rec.counts<cfg.filter_min_views)
     floating_candidate=floating_geometry_candidates(labels,height,sor,radius,dbnoise,cfg)
     floating_probe=floating_evidence_probe(labels,height,cfg)
     # The historical evidence pool misses high-count background points.
@@ -202,7 +214,7 @@ def filter_scene(cap,rec,cfg,out,progress=print):
     halo_protected=np.zeros(n,bool)
     halo_deleted=np.zeros(n,bool)
     halo_deleted_by_object={o.name:0 for o in cap.objects}
-    if cfg.halo_policy!='off':
+    if cfg.halo_policy!='off' and cap.objects:
         halo_roi,halo_owner,halo_protected=halo_roi_candidates(p,labels,rec.plane,cap.objects,cfg)
         hdel=halo_delete_candidates(halo_roi,labels,sor,radius,dbnoise,cfg.halo_policy)
         halo_deleted=hdel&~remove
@@ -215,12 +227,15 @@ def filter_scene(cap,rec,cfg,out,progress=print):
     audit=dict(halo_policy=cfg.halo_policy,halo_objects=cfg.halo_objects,halo_margin_m=cfg.halo_margin_m,halo_ceiling_margin_m=cfg.halo_ceiling_margin_m,halo_plane_guard_m=cfg.halo_plane_guard_m,halo_roi_candidates=int(np.sum(halo_roi)),halo_other_object_protected=int(np.sum(halo_protected&halo_roi)),halo_extra_removed=int(np.sum(halo_deleted)),halo_deleted_by_object=halo_deleted_by_object,halo_experimental_assumption=(cfg.halo_policy=='experimental_roi'),floating_policy=cfg.floating_policy,floating_morphology_candidates=int(floating_candidate.sum()),floating_probe_candidates=int(floating_probe.sum()),floating_extra_evidence_points=int(np.sum(extra_floating&~near_surface&~low)),floating_depth_confirmed_removed=int(floating_deleted.sum()),floating_min_free_views=cfg.floating_min_free_views,floating_min_height_m=cfg.floating_min_height_m,raw_points=n,retained_points=int(keep.sum()),removed_points=int(remove.sum()),relabelled_points=int(repaired.sum()),relabelled_by_object={o.name:int(sum(repaired&(labels==o.id))) for o in cap.objects},relabelled_minority_competitor_by_object=minority_conflict_relabelled,relabel_max_competitor_fraction=cfg.relabel_max_competitor_fraction,relabel_min_dominance_ratio=cfg.relabel_min_dominance_ratio,sor_flagged=int(sor.sum()),radius_flagged=int(radius.sum()),dbscan_noise_or_small_cluster=int(dbnoise.sum()),dbscan_clusters=len(sizes),removed_statistically_flagged=int(sum(remove&statistical)),removed_without_statistical_flag=int(sum(remove&~statistical)),low_view_points=int(low.sum()),naive_bbox_deleted=int(naive.sum()),retained_background_inside_bbox=int(sum(near&keep&(labels==0))),bbox_scale=cfg.bbox_scale,bbox_policy=cfg.bbox_policy,evidence_frame_ids=[cap.poses[i]['frame_id'] for i in frames],seconds=time.perf_counter()-start,consensus_rejected=int(consensus.sum()),morphology_rejected=int(morphology.sum()),policy='Minimum frame consensus plus audited SOR/radius/DBSCAN and depth-ray contradiction. Removed samples retained as uncertainty evidence.',limitations=['Filtering is a reconstruction assumption, not ground truth','Finite obstacle planes and table remain collision obstacles','Blanket bbox erasure can never yield an accepted PASS','The 3D free-space test is reconstruction-dependent and may still have calibration errors','OPT4 halo ablation is an assumed scene cleanup, not an independently certified empty volume'])
     out=Path(out);save(out/'filter_audit.json',audit)
     np.savez_compressed(out/'filter_evidence.npz',raw_points=p,raw_labels=rec.labels,new_labels=labels,keep=keep,repaired=repaired,floating_candidate=floating_candidate,floating_probe=floating_probe,floating_deleted=floating_deleted,halo_roi=halo_roi,halo_owner=halo_owner,halo_deleted=halo_deleted,halo_protected=halo_protected,near_bbox=near,sor=sor,radius=radius,dbscan=clusters,mean_knn_distance=md,indices=test,support=support,free=free,occupied=occupied)
-    report={**rec.report,'points':int(keep.sum()),'label_counts':{str(i):int(sum(labels[keep]==i)) for i in range(max(o.id for o in cap.objects)+1)},'filter':audit}
+    report={**rec.report,'points':int(keep.sum()),'label_counts':{str(i):int(sum(labels[keep]==i)) for i in range(max((o.id for o in cap.objects),default=0)+1)},'filter':audit}
     r=Reconstruction(p[keep],rec.colors[keep],labels[keep],rec.confidence[keep],rec.counts[keep],rec.plane,report,rec.frames);r.save(out/'reconstruction.npz');save(out/'reconstruction_report.json',report);save(out/'frame_metrics.json',rec.frames)
     return r
 
-def obstacle_planes(rec,cfg,out):
-    p=rec.points;h=p@rec.plane[:3]+rec.plane[3];ix=np.flatnonzero((rec.labels==0)&(rec.counts>=3)&(h>.008));rng=np.random.default_rng(cfg.seed);meshes=[];reports=[]
+def obstacle_planes(rec,cfg,out,seg=None):
+    # seg (observed mode): the measured table threshold t and the segmentation's derived DBSCAN eps/min_samples,
+    # so the sparse table-noise tail above a fixed 8 mm can no longer form a phantom slab (0007: 186 cm2 at 9.8 mm).
+    t,eps,ms=(seg['object_height_threshold_m'],seg['dbscan_eps_m'],int(seg['dbscan_min_samples'])) if seg else (.008,.014,6)
+    p=rec.points;h=p@rec.plane[:3]+rec.plane[3];ix=np.flatnonzero((rec.labels==0)&(rec.counts>=3)&(h>t));rng=np.random.default_rng(cfg.seed);meshes=[];reports=[]
     for k in range(cfg.max_obstacle_planes):
         if len(ix)<cfg.plane_min_points:break
         sample=p[ix[rng.choice(len(ix),min(12000,len(ix)),replace=False)]];best=None;bestcount=0
@@ -231,7 +246,8 @@ def obstacle_planes(rec,cfg,out):
             if count>bestcount:bestcount=count;best=(n,d)
         n,d=best;hit=abs(p[ix]@n+d)<cfg.plane_threshold_m;ids=ix[hit];ix=ix[~hit]
         if len(ids)<cfg.plane_min_points:continue
-        labels=DBSCAN(eps=.014,min_samples=6,n_jobs=1).fit_predict(p[ids])
+        db=DBSCAN(eps=eps,min_samples=ms,n_jobs=1).fit(p[ids]);labels=db.labels_.copy()
+        if seg:core=np.zeros(len(ids),bool);core[db.core_sample_indices_]=True;labels[~core]=-1   # core-only, as in object_init
         for label in sorted(set(labels)-{-1}):
             v=p[ids[labels==label]]
             if len(v)<cfg.plane_min_points:continue

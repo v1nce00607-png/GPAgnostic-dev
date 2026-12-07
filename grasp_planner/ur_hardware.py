@@ -17,6 +17,8 @@ class HardwareSpec(Strict):
     contact_inset_m: float = Field(.002,ge=.002,le=.008)
     opening_extra_m: float = Field(.012,gt=0,le=.04)
     closing_speed_m_s: float = Field(.02,gt=0,le=.03)
+    grip_force_n: tuple[float,float] | None = None   # [min,max] adjustable grip force, manufacturer datasheet (not verified on hardware)
+    payload_max_kg: float | None = Field(None,gt=0)    # manufacturer payload (force-fit), datasheet
     # Stock inward silicone 2FG7, stock inward standard RG fingertips.
 
 def origin(e):

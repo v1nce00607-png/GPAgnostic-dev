@@ -68,7 +68,7 @@ class Scene:
             hh=rec.points@np.asarray(rec.plane[:3],float)+float(rec.plane[3])
             band=keep&(rec.labels==0)&(hh<=float(cfg.environment_ignore_table_band_m))
             self.table_band_removed=int(band.sum());keep=keep&~band
-        self.points=rec.points[keep];self.labels=rec.labels[keep];self.centers=(np.floor(self.points/cfg.voxel_m)+.5)*cfg.voxel_m;self.tree=cKDTree(self.points)
+        self.keep_idx=np.flatnonzero(keep);self.points=rec.points[keep];self.labels=rec.labels[keep];self.centers=(np.floor(self.points/cfg.voxel_m)+.5)*cfg.voxel_m;self.tree=cKDTree(self.points)
         self.persistent_fcl=bool(getattr(cfg,'fcl_persistent_objects',True))
         self.other=PersistentCollisionManager()
         for o in cap.objects:
@@ -80,7 +80,10 @@ class Scene:
         for i,m in enumerate(planes):self.other.add_object('obstacle_plane_'+str(i),m)
         self.target=PersistentCollisionManager()
         self.target_model_audit=None
-        if cfg.target_body_model in ('repaired_solid','convex_decomposition'):
+        # An observed occlusion-filled solid is watertight by construction: CAD repair/CoACD exist to make open
+        # CAD solid and would only inflate it (measured 0.5-3 mm). The solid itself is the conservative body.
+        observed_solid=getattr(obj,'source','annotated_cad')=='observed' and obj.mesh.is_watertight
+        if cfg.target_body_model in ('repaired_solid','convex_decomposition') and not observed_solid:
             # OPT7: audited watertight reconstruction (and optional convex parts)
             # of the open CAD. Conditional on that reconstruction; the ORIGINAL
             # mesh stays the reference for pad-contact anchors.
@@ -91,11 +94,14 @@ class Scene:
                 else trimesh.convex.convex_hull(np.vstack([x.vertices for x in self.target_solids])))
             self.target_model=('repaired_solid_CAD_voxel' if cfg.target_body_model=='repaired_solid'
                 else f'convex_decomposition_CoACD_{len(self.target_solids)}_parts')
+            if getattr(obj,'source','annotated_cad')=='observed':self.target_model='observed_occlusion_filled_solid_'+self.target_model
             for k,part in enumerate(self.target_solids):self.target.add_object(f'{obj.name}#{k}',part)
         else:
             self.target_hull=(obj.mesh if cfg.prefer_exact_watertight_meshes and obj.mesh.is_watertight else obj.mesh.convex_hull)
             self.target_solids=[self.target_hull]
             self.target_model=('exact_watertight_CAD' if self.target_hull is obj.mesh else 'conservative_convex_envelope')
+            if getattr(obj,'source','annotated_cad')=='observed':
+                self.target_model='observed_occlusion_filled_solid'+('' if self.target_hull is obj.mesh else '_convex_envelope')
             self.target.add_object(obj.name,self.target_hull)
         self.target_original=PersistentCollisionManager()
         self.target_original.add_object(obj.name,obj.mesh)
@@ -330,7 +336,7 @@ class Scene:
         return check(True,clearance_lower_bound_m=minimum,scope='observed non-target occupancy, conservative other CAD, finite obstacle planes, infinite table halfspace',**extra)
     def translation(self,g,A,B,q,contacts=None):
         return self.clear([swept(a,b) for a,b in zip(g.parts(A,q),g.parts(B,q))],target=True,contacts=contacts)
-    def closure(self,g,M,qa,qb,contacts=None):
+    def closure(self,g,M,qa,qb,contacts=None,env_only=False):
         if g.spec.model=='2fg7':
             # Linear prismatic jaw motion: segment at a spatial bound rather
             # than spanning all 12 mm with one large swept convex cover.
@@ -348,11 +354,12 @@ class Scene:
             env=[swept(p,r,curvature) for p,r in zip(g.parts(M,a),g.parts(M,b))]
             r=self.clear(env)
             if r['status']!='PASS':return check(False,environment=r,segments=len(nodes)-1,arc_bound_m=curvature)
-            tol=(0. if self.cfg.target_body_model=='original_surface_ablation'
-                 else self.cfg.target_penetration_tolerance_m)
-            target=[swept(p,r,curvature) for p,r in zip(g.parts(M,a,tol),g.parts(M,b,tol))]
-            r=self.target_clear(target,contacts=contacts)
-            if r['status']!='PASS':return check(False,target=r,segments=len(nodes)-1,arc_bound_m=curvature)
+            if not env_only:   # env_only: sweep INTO the (conservative) target toward the observed contact
+                tol=(0. if self.cfg.target_body_model=='original_surface_ablation'
+                     else self.cfg.target_penetration_tolerance_m)
+                target=[swept(p,r,curvature) for p,r in zip(g.parts(M,a,tol),g.parts(M,b,tol))]
+                r=self.target_clear(target,contacts=contacts)
+                if r['status']!='PASS':return check(False,target=r,segments=len(nodes)-1,arc_bound_m=curvature)
             for q in [a,b]:
                 r=g.self_collision(q)
                 if r['status']!='PASS':return check(False,self_collision=r,segments=len(nodes)-1)

@@ -80,9 +80,12 @@ def fit_plane(points, cameras, seed=0, threshold=0.005):
 
 def reconstruct(cap, cfg, out, progress=print):
     t = time.perf_counter()
-    lo = np.min([o.mesh.bounds[0] for o in cap.objects], axis=0) - cfg.roi_margin_m
-    hi = np.max([o.mesh.bounds[1] for o in cap.objects], axis=0) + cfg.roi_margin_m
-    nl = max(o.id for o in cap.objects) + 1
+    if cap.objects:
+        lo = np.min([o.mesh.bounds[0] for o in cap.objects], axis=0) - cfg.roi_margin_m
+        hi = np.max([o.mesh.bounds[1] for o in cap.objects], axis=0) + cfg.roi_margin_m
+    else:  # CAD-independent mode: the calibrated workspace defines the ROI
+        lo, hi = (np.asarray(b, float) for b in cfg.workspace_bounds_m)
+    nl = max((o.id for o in cap.objects), default=0) + 1
     chunks = []
     frames = []
     for count, po in enumerate(cap.poses[:: cfg.frame_stride]):
@@ -92,7 +95,7 @@ def reconstruct(cap, cfg, out, progress=print):
         preprocessing = {}
         if hasattr(cfg,"depth_jump_m"):
             from .cleaning import preprocess
-            pixel_good, mask, preprocessing = preprocess(d,mask,cfg)
+            pixel_good, mask, preprocessing = preprocess(d,mask,cfg,cap.K[0,0],cap.depth_to_m)
         pc = backproject(d, cap.K, cfg.pixel_stride).reshape(-1, 3)
         pw = transform(pc, po["world_from_camera"])
         lab = mask[:: cfg.pixel_stride, :: cfg.pixel_stride].ravel().astype(int)
@@ -190,6 +193,10 @@ def alignment(cap, rec, cfg):
             tested_points=len(ids),
             median_m=med,
             p95_m=q,
-            meaning="automatic CAD/depth consistency, not ground-truth accuracy",
+            meaning=(
+                "observed-solid surface fit (meshing/fill consistency), not pose or shape ground truth"
+                if getattr(o, "source", "annotated_cad") == "observed"
+                else "automatic CAD/depth consistency, not ground-truth accuracy"
+            ),
         )
     return result

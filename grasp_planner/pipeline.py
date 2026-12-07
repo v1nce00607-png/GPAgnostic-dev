@@ -112,6 +112,14 @@ def finish(cap,rec,rows,specs,cfg,out):
         r['closure_trajectory']=dict(status=diagnostic_closure['status'],samples=ss,executable=False,diagnostic_for_rejected_grasp=True);r['status']=verdict(r['checks'],GATES)
     rows.sort(key=rank_key,reverse=True);top=rows[:cfg.top_k]
     save(out/'all_candidates.json',rows);save(out/'top10_grasps.json',top);save(out/'representatives.json',reps)
+    if cfg.mechanics_report:   # separate ranking among geometry PASS; the geometric rank and all statuses are unchanged
+        from .weightline import mechanical_rank_key
+        mr={}
+        for r in sorted((r for r in rows if r['status']=='PASS' and 'mechanics' in r),key=mechanical_rank_key,reverse=True):
+            m=r['mechanics'];mr.setdefault(r['hardware'],{}).setdefault(r['object_instance'],[]).append(dict(id=r['id'],slip_status=m.get('slip_status'),
+                lever_worst_m=m.get('lever_worst_m'),x_excess_m=m.get('x_excess_m'),slip_force_required_n=m.get('slip_force_required_n'),score=r.get('score')))
+        save(out/'mechanics_ranking.json',dict(meaning='geometry PASS only, ranked by slip status, worst-case COM lever arm, geometric score; '
+             'mass and friction are ASSUMED intervals, COM is an ESTIMATE (uniform density); not physical validation',ranking=mr))
     for h in specs:
         save(out/f'top10_{h.name}.json',[r for r in rows if r['hardware']==h.name][:cfg.top_k])
         (out/(h.name+'_candidates.json')).unlink(missing_ok=True)
@@ -136,13 +144,39 @@ def run(dataset,config,grippers,output,progress=print):
     cfg=GeometryConfig.model_validate(yaml.safe_load(Path(config).read_text()))
     specs=[HardwareSpec.model_validate(yaml.safe_load(Path(p).read_text())) for p in grippers]
     if len({s.name for s in specs})!=len(specs):raise ValueError('Duplicate hardware names')
-    cap=Capture(dataset)
+    observed=cfg.object_source=='observed'
+    cap=Capture(dataset,load_objects=not observed)
     if cfg.reference_frame not in cap.by_id:raise ValueError('Unknown reference camera')
-    if cfg.adaptive_voxel:cfg.voxel_m=float(np.clip(min(min(o.mesh.extents) for o in cap.objects)/12,.0015,.003))
+    # Object size is unknown before segmentation in observed mode: the configured voxel is kept (logged in object_init.json).
+    if cfg.adaptive_voxel and cap.objects:cfg.voxel_m=float(np.clip(min(min(o.mesh.extents) for o in cap.objects)/12,.0015,.003))
     save(out/'input_audit.json',cap.audit());raw=out/'raw';raw.mkdir()
-    rec=reconstruct(cap,cfg,raw,progress);rec=filter_scene(cap,rec,cfg,out,progress)
+    rec=reconstruct(cap,cfg,raw,progress)
+    # Observed mode: object-independent cleaning FIRST (all points are background, so floating/low-view
+    # samples near objects can still be removed), then segmentation on the cleaned cloud.
+    rec=filter_scene(cap,rec,cfg,out,progress)
+    if observed:
+        from .object_init import initialize_observed_objects
+        _rp=Path(dataset)/'reconstruction/metric_alignment/depth_scale_report.json'   # LF measured depth error -> COM radius
+        rec.labels,cap.objects,init_report=initialize_observed_objects(rec,cfg,json.loads(_rp.read_text())['median_absolute_depth_error_m'] if _rp.exists() else 0.)
+        init_report['voxel_m']=dict(value=cfg.voxel_m,source='configured',note='CAD-based adaptive voxel disabled: object size unknown before segmentation')
+        if cfg.target_selection=='annotated_masks':
+            from .object_init import select_targets_by_masks
+            rec.segment_labels=rec.labels.copy();rec.segment_eps_m=next(r['value'] for r in init_report['parameters'] if r['name']=='dbscan_eps_m')   # geometric segments, kept for closure_attached_points
+            cap.objects,rec.labels,init_report['target_selection']=select_targets_by_masks(Capture(dataset),rec,cap.objects,cfg,*(next(r['value'] for r in init_report['parameters'] if r['name']==k) for k in ('dbscan_eps_m','solid_lateral_radius_m')),prm={r['name']:r['value'] for r in init_report['parameters']})
+        if cfg.exact_mask_membership:   # non-tool points at table height ARE the table: represented by the support plane (+clearance), not as point obstacles
+            cfg.environment_ignore_table_band_m=next(r['value'] for r in init_report['parameters'] if r['name']=='object_height_threshold_m')
+            init_report['table_band_m']=dict(value=cfg.environment_ignore_table_band_m,source='measured table threshold t (object_height_threshold_m)',decision='user 2026-12-04')
+        save(out/'object_init.json',init_report)
+        rec.report['label_counts']={str(i):int(sum(rec.labels==i)) for i in range(len(cap.objects)+1)}
+        rec.save(out/'reconstruction.npz');save(out/'reconstruction_report.json',rec.report)
+        if not cap.objects:
+            raise RuntimeError('No object segmented inside the operating envelope; see object_init.json (explicit failure, no grasp claimed)')
+        progress(f'object_init: {len(cap.objects)} observed objects')
     al=alignment(cap,rec,cfg);save(out/'object_alignment.json',al)
-    planes=obstacle_planes(rec,cfg,out);estimate_normals(cap,rec,cfg,out)
+    if observed and (Path(dataset)/'sam6d_scene/annotations.json').exists():
+        from .object_init import evaluate_against_annotations
+        save(out/'object_init_evaluation.json',evaluate_against_annotations(Capture(dataset),rec,cap.objects,cfg))
+    planes=obstacle_planes(rec,cfg,out,{r['name']:r['value'] for r in init_report['parameters']} if observed else None);estimate_normals(cap,rec,cfg,out)
     pools={o.name:generate(o,rec.plane[:3],cfg) for o in cap.objects}
     rows=[]
     for spec in specs:rows+=plan_model(cap,rec,al,spec,cfg,out,planes,progress,pools)
