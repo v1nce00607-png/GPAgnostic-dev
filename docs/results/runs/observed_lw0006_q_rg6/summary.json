@@ -1,0 +1,82 @@
+{
+  "version": "3.0.4-geometry-opt4",
+  "dataset_id": "labware_0006",
+  "reference_camera": 0,
+  "frames_processed": 250,
+  "scene_points": 248017,
+  "candidates": 900,
+  "hardware_count": 1,
+  "object_instance_count": 6,
+  "status_counts": {
+    "PASS": 180,
+    "FAIL": 720,
+    "UNVERIFIED": 0
+  },
+  "gate_counts": {
+    "data_alignment": {
+      "PASS": 600,
+      "FAIL": 300,
+      "UNVERIFIED": 0
+    },
+    "hardware_geometry": {
+      "PASS": 900,
+      "FAIL": 0,
+      "UNVERIFIED": 0
+    },
+    "kinematics": {
+      "PASS": 900,
+      "FAIL": 0,
+      "UNVERIFIED": 0
+    },
+    "contact_geometry": {
+      "PASS": 900,
+      "FAIL": 0,
+      "UNVERIFIED": 0
+    },
+    "self_collision": {
+      "PASS": 900,
+      "FAIL": 0,
+      "UNVERIFIED": 0
+    },
+    "target_body": {
+      "PASS": 829,
+      "FAIL": 71,
+      "UNVERIFIED": 0
+    },
+    "environment": {
+      "PASS": 233,
+      "FAIL": 667,
+      "UNVERIFIED": 0
+    },
+    "approach": {
+      "PASS": 212,
+      "FAIL": 4,
+      "UNVERIFIED": 684
+    },
+    "closure": {
+      "PASS": 205,
+      "FAIL": 11,
+      "UNVERIFIED": 684
+    },
+    "filter_policy": {
+      "PASS": 900,
+      "FAIL": 0,
+      "UNVERIFIED": 0
+    }
+  },
+  "per_hardware": {
+    "OnRobot_RG6": {
+      "candidates": 900,
+      "geometry_pass": 180,
+      "environment_pass": 233
+    }
+  },
+  "dynamics_executed": false,
+  "physical_robot_tested": false,
+  "executable_plans": 0,
+  "top10_meaning": "Ranked geometric candidates; rejected candidates retain FAIL.",
+  "validation_scope": "Filtered observed scene and conservative CAD envelopes; no dynamics, unknown-volume certification, robot-arm IK or execution.",
+  "halo_policy": "off",
+  "opt5_enabled": false,
+  "diagnostic_trajectories_excluded_from_validation": false
+}

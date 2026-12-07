@@ -25,3 +25,4 @@ Thumbs.db
 build/
 *.egg-info/
 !docs/results/
+!docs/results/runs/
