@@ -117,8 +117,8 @@ Everything measured in the lab goes into **`configs/lab/ur16e_rg6.yaml`**. Copy 
 `selection.require_mechanics_pass: true` (default) exports only grasps with slip PASS, twist PASS and squeeze not FAIL, i.e. grasps the conservative mechanics does not predict to be dropped. `lab-export` refuses to run while a required field is `null`.
 
 ```bash
-# 1. plan on the LF recording of the lab scene (RG6 only)
-python -m grasp_planner.cli run --dataset <LF recording> --config configs/planner_Q2_final.yaml --gripper configs/grippers/rg6.yaml --output lab_run
+# 1. plan on the LF recording of the lab scene (RG6 only); my_planner_lab.yaml = copy of configs/planner_lab.yaml with workspace_bounds_m filled (Q2_final has no mechanics -> lab-export would skip every grasp)
+python -m grasp_planner.cli run --dataset <LF recording> --config my_planner_lab.yaml --gripper configs/grippers/rg6.yaml --output lab_run
 # 2. robot-frame plans + MoveIt scene from the lab parameters (moves nothing)
 python -m grasp_planner.cli lab-export --lab my_lab.yaml --run lab_run --output lab_plans
 # 3. on the ROS 2 machine: plan-only MoveIt check (moves nothing)
