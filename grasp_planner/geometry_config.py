@@ -14,6 +14,13 @@ class GeometryConfig(Strict):
     depth_max_m: float=Field(2.,gt=0)
     depth_jump_m: float=Field(.025,gt=0)
     mask_tolerance_depth_error: bool=False   # exact masks with a per-scene tolerance = measured median depth error (user 2026-12-04)
+    space_carving: bool=False   # carve the assumed fill of target solids where the depth maps saw free space (object_init.FreeSpace; user 2026-12-07)
+    pose_attached_points: bool=False   # pose/closure checks: tool-attached unmasked points are contact, not obstacle (extends closure_attached_points; user 2026-12-07)
+    lift_check: bool=False   # 2026-12-11 user request: lift-and-return gate (gripper + carried observed solid, vertical, lift_height_m)
+    lift_height_m: float=Field(.03,gt=0,le=.1)   # TASK parameter (demo lift-and-return, proposed 2-5 cm), not a threshold
+    closure_pad_inset: bool=False   # 2026-12-10: observed closure needs target support inside each pad face shrunk by sensor_uncertainty_m (no edge-only grasps); CAD evaluation: edge contacts caused most jaw misses
+    approach_attached_points: bool=False   # user decision 2026-12-09: attached rim = contact also for the approach goal pose + final edge (needs pose_attached_points); CAD evaluation: rim-reliant PASS 0/262 jaw misses, no other-object penetration
+    alignment_observed_signed: bool=False   # observed targets: data_alignment = observed points OUTSIDE their own solid, limit sqrt(3)/2*voxel (user 2026-12-07)
     closure_attached_points: bool=False   # closing sweep: tool-attached unmasked points (own/no segment, within eps) are contact, not obstacle (user 2026-12-04)
     depth_jump_adaptive: bool=False   # per-pixel flying-pixel threshold from measured sigma_z (replaces the fixed depth_jump_m)
     depth_max_incidence_deg: float=Field(75.,gt=0,lt=90)   # stereo depth beyond ~75 deg incidence is unreliable; steeper surfaces are seen by other views

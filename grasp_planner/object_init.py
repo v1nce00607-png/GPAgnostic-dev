@@ -84,7 +84,38 @@ def _grid(points,e1,e2,n,plane_d,cell):
     uv=np.column_stack([points@e1,points@e2]);h=points@n+plane_d
     lo=uv.min(0)-cell;ij=np.floor((uv-lo)/cell).astype(int);return ij,h,lo
 
-def occlusion_filled_solid(points,plane,cell,radius=None,bottom=None):
+class FreeSpace:
+    """Space carving evidence from the depth maps (observed FREE space, never observed occupancy).
+    A point X is seen free by a view if it projects into the image and lies in front of the observed surface:
+    z(X) < d - m, d = min valid depth in the pixel block (min-pooled: the NEAREST surface in the block, so a
+    flying pixel or a block edge can only shorten d, i.e. carve less). m = sqrt(3)/2*cell (any part of the
+    sample's cell) + z(alpha)*sigma_d, sigma_d = 1.4826*e (e: Label Factory MEASURED median absolute depth error,
+    MAD -> sigma). A view 'sees' X if d is valid and z(X) < d + m (not occluded).
+    carve(X): seen free by >= 2 views AND by a strict majority of the views that see it (same majority rule as the
+    mask vote; >= 2 so that one erroneous depth map cannot carve)."""
+    def __init__(self,cell,depth_err_m,alpha):
+        self.views=[];self.m=math.sqrt(3)/2*cell+float(norm.isf(alpha))*1.4826*depth_err_m
+    def add(self,camera_from_world,K,depth,s):
+        H,W=(depth.shape[0]//s)*s,(depth.shape[1]//s)*s
+        D=np.where(depth[:H,:W]>0,depth[:H,:W],np.inf).reshape(H//s,s,W//s,s).min((1,3));D[~np.isfinite(D)]=0.
+        Ks=np.array(K,float).copy();Ks[:2]/=s;Ks[0,2]-=.5-.5/s;Ks[1,2]-=.5-.5/s   # block-pixel intrinsics
+        self.views.append((np.asarray(camera_from_world,float),Ks,D.astype(np.float32)))
+    def votes(self,X):
+        free=np.zeros(len(X),np.int32);seen=np.zeros(len(X),np.int32)
+        for T,K,D in self.views:
+            pc=X@T[:3,:3].T+T[:3,3];z=pc[:,2];zs=np.maximum(z,1e-9)
+            u=np.floor(pc[:,0]/zs*K[0,0]+K[0,2]+.5).astype(int);v=np.floor(pc[:,1]/zs*K[1,1]+K[1,2]+.5).astype(int)
+            ok=np.flatnonzero((z>0)&(u>=0)&(u<D.shape[1])&(v>=0)&(v<D.shape[0]))
+            d=D[v[ok],u[ok]];val=d>0;ok,d=ok[val],d[val]
+            vis=z[ok]<d+self.m;seen[ok[vis]]+=1;free[ok[z[ok]<d-self.m]]+=1
+        return free,seen
+    def carve(self,X):
+        free,seen=self.votes(X);return (free>=2)&(2*free>seen)
+    def record(self):
+        return dict(views=len(self.views),margin_m=self.m,rule='free in >=2 views and in a strict majority of the views that see the sample',
+                    margin_formula='sqrt(3)/2*cell + z(alpha)*1.4826*e_LF',source='Label Factory depth maps + camera poses (measured)')
+
+def occlusion_filled_solid(points,plane,cell,radius=None,bottom=None,free=None):
     """Watertight solid: smooth lateral envelope of radius r around the observed points (plane projection),
     filled from the table (h=0) to the highest observation within reach. Returns (mesh, footprint dict).
     The unobserved underside is ASSUMED occupied (conservative).
@@ -111,6 +142,12 @@ def occlusion_filled_solid(points,plane,cell,radius=None,bottom=None):
     if bottom is not None:   # bottom(uv samples) -> fill height lower limit (mass model); never above top - cell
         bot=np.minimum(np.asarray(bottom(C),float).reshape(shape),top-cell)
         occ=np.minimum(occ,np.clip((zc-bot[:,:,None]+b)/cell+.5,0.,1.))
+    carved=0
+    if free is not None:   # space carving of the ASSUMED fill only: samples near an observed point are never carved
+        I=np.argwhere(occ>0);W=-plane[3]*n+(I[:,0]*cell+lo[0])[:,None]*e1+(I[:,1]*cell+lo[1])[:,None]*e2+zc[I[:,2]][:,None]*n
+        far=~np.isfinite(cKDTree(points).query(W,distance_upper_bound=math.sqrt(3)*cell)[0])   # the 8 samples around each point stay: every observed point remains inside
+        cut=np.zeros(len(I),bool);cut[far]=free.carve(W[far])
+        occ[tuple(I[cut].T)]=0.;carved=int(cut.sum())
     vol[1:-1,1:-1,1:-1]=occ
     v,f,_,_=marching_cubes(vol,level=.5)
     # padded index i <-> sample i-1 at (i-1)*cell+lo (in-plane) / centre (i-1+.5)*cell (height); bottom face -> h=0
@@ -120,9 +157,11 @@ def occlusion_filled_solid(points,plane,cell,radius=None,bottom=None):
     if mesh.volume<0:mesh.invert()
     inside=(g>=.5)
     return mesh,dict(cells_footprint=int(inside.sum()),cell_m=cell,lateral_radius_m=r,interp_bias_m=b,
-                     max_height_m=float(top.max()),fill_policy='smooth r-envelope of observed points, table-to-top (unseen underside assumed occupied)')
+                     max_height_m=float(top.max()),fill_policy='smooth r-envelope of observed points, table-to-top (unseen underside assumed occupied)'
+                     +('; samples seen FREE by the depth maps carved (FreeSpace), samples within sqrt(3)*cell of an observed point kept' if free is not None else ''),
+                     carved_samples=carved)
 
-def mass_model(points,plane,cell,radius,eps,min_samples,table_t):
+def mass_model(points,plane,cell,radius,eps,min_samples,table_t,free=None):
     """REPORT-ONLY solid for centre of mass / volume; NOT the collision solid (that one stays conservative).
     Two differences to the collision solid:
     (i) DBSCAN noise is dropped (neither a core point, i.e. >= min_samples neighbours within eps, nor within eps of
@@ -146,8 +185,8 @@ def mass_model(points,plane,cell,radius,eps,min_samples,table_t):
         m=k==i
         if m.any():cen.append((edges[i]+edges[i+1])/2);lo=float(h[m].min());low.append(0. if lo<=table_t+cell else lo)
     cen,low=np.array(cen),np.array(low)
-    mesh,foot=occlusion_filled_solid(q,plane,cell,radius,bottom=lambda C:np.interp(C@a,cen,low))
-    return mesh,dict(points_used=int(len(q)),isolated_points_dropped=int(len(points)-len(q)),section_width_m=float(eps),
+    mesh,foot=occlusion_filled_solid(q,plane,cell,radius,bottom=lambda C:np.interp(C@a,cen,low),free=free)
+    return mesh,dict(carved_samples=foot['carved_samples'],points_used=int(len(q)),isolated_points_dropped=int(len(points)-len(q)),section_width_m=float(eps),
                      sections=int(len(cen)),sections_above_base=int((low>0).sum()),max_section_bottom_m=float(low.max()),
                      fill_policy='per major-axis section: lowest observed point to top (base if within table_t + cell)')
 
@@ -405,8 +444,10 @@ def select_targets_by_masks(reference,rec,objects,cfg,eps,radius,prm=None):
         rp=reference.root/'reconstruction/metric_alignment/depth_scale_report.json'
         tol_m=float(_j.loads(rp.read_text())['median_absolute_depth_error_m']) if rp.exists() else None
     from scipy.ndimage import distance_transform_edt
+    fs=FreeSpace(cfg.voxel_m,depth_err,cfg.segmentation_alpha) if cfg.space_carving else None
     for i in frames:
         po=reference.poses[i];_,depth,mask=reference.frame(po['frame_id'])
+        if fs is not None:fs.add(po['camera_from_world'],reference.K,depth,cfg.pixel_stride)
         pc=transform(Q,po['camera_from_world']);z=pc[:,2]
         x=np.rint(pc[:,0]/np.maximum(z,1e-9)*reference.K[0,0]+reference.K[0,2]).astype(int)
         y=np.rint(pc[:,1]/np.maximum(z,1e-9)*reference.K[1,1]+reference.K[1,2]).astype(int)
@@ -463,13 +504,13 @@ def select_targets_by_masks(reference,rec,objects,cfg,eps,radius,prm=None):
         if support is not None:info['local_support_plane']={k:(v.tolist() if hasattr(v,'tolist') else v) for k,v in support.items()}
         if not(cfg.object_extent_envelope_m[0]<=largest<=cfg.object_extent_envelope_m[1]):
             rep[name]={**info,'role':'obstacle (outside operating envelope extent)'};continue
-        try:mesh,foot=occlusion_filled_solid(pts,base,cfg.voxel_m,radius)
+        try:mesh,foot=occlusion_filled_solid(pts,base,cfg.voxel_m,radius,free=fs)
         except (ValueError,RuntimeError) as e:rep[name]={**info,'role':f'obstacle (solid failed: {e})'};continue
         oid=len(kept)+1;labels[pts_idx]=oid
         mm=None
         if cfg.com_mass_model and prm:
             try:mm=mass_model(pts,base,cfg.voxel_m,radius,prm['dbscan_eps_m'],prm['dbscan_min_samples'],
-                              prm['object_height_threshold_m'] if support is None else support['threshold_m'])
+                              prm['object_height_threshold_m'] if support is None else support['threshold_m'],free=fs)
             except (ValueError,RuntimeError):mm=None
         T,props=characterize(mesh,pts,base,cfg.voxel_m,cfg,mm,depth_err)
         audit=dict(source='observed_point_cloud',cad_used=False,annotations_used='instance masks for target selection/membership only',
@@ -478,6 +519,7 @@ def select_targets_by_masks(reference,rec,objects,cfg,eps,radius,prm=None):
         kept.append(Object(oid,f'target_{oid:02d}','observed_target',mesh,T,audit,source='observed'))
         rep[name]={**info,'role':'pick_target','object':kept[-1].name}
     rep['_mask_tolerance']=dict(other_segment_points_kept_exact=tol_rejected,value_m=tol_m,source='Label Factory depth_scale_report median_absolute_depth_error_m',decision='user 2026-12-04') if tol_m else dict(value_m=0.)
+    if fs is not None:rep['_space_carving']=fs.record()
     rep['_not_annotated_points_now_obstacles']=int((member==0).sum());rep['_shell_points_absorbed_within_eps']=int(absorbed)
     rep['_near_unsegmented_points_voted']=int((segl==0).sum());rep['_near_unsegmented_points_now_target']=int(((segl==0)&(member>0)).sum())
     return kept,labels,dict(meaning='annotation masks decide WHICH observed points are pick targets; geometry stays observed',

@@ -1,0 +1,10 @@
+Collision meshes of the UR16e from UniversalRobots/Universal_Robots_ROS2_Description, commit b8de82c3158ee0054d13e33bf4419806996674a1 (BSD-3-Clause, see LICENSE_ur_description).
+UR16e uses the UR10e base/shoulder/wrist meshes and its own upper arm/forearm (config/ur16e/visual_parameters.yaml).
+Mesh origins (link frame), from urdf/ur_macro.xacro legacy_xyz/legacy_rpy + config/ur16e physical_parameters offsets (shoulder 0.176, elbow 0.040) and visual offsets:
+  base_link_inertia: ur10e_base.stl       xyz 0 0 0          rpy 0 0 pi
+  shoulder_link:     ur10e_shoulder.stl   xyz 0 0 0          rpy 0 0 pi
+  upper_arm_link:    ur16e_upperarm.stl   xyz 0 0 0.176      rpy pi/2 0 -pi/2
+  forearm_link:      ur16e_forearm.stl    xyz 0 0 0.040      rpy pi/2 0 -pi/2
+  wrist_1_link:      ur10e_wrist1.stl     xyz 0 0 -0.135     rpy pi/2 0 0
+  wrist_2_link:      ur10e_wrist2.stl     xyz 0 0 -0.12      rpy 0 0 0
+  wrist_3_link:      ur10e_wrist3.stl     xyz 0 -0.0005 -0.1168  rpy pi/2 0 0

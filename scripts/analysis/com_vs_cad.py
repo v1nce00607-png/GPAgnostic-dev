@@ -11,16 +11,27 @@ from pathlib import Path
 import numpy as np
 from grasp_planner.models import Capture
 from grasp_planner.cad_repair import _volume_fill
-from grasp_planner.object_init import occlusion_filled_solid, mass_model, plane_frame
+from grasp_planner.object_init import occlusion_filled_solid, mass_model, plane_frame, FreeSpace
 
 
-def run(run_dir, dataset):
+def free_space(run_dir, dataset):
+    """Same evidence as select_targets_by_masks with space_carving: evidence_frames views, pixel_stride blocks."""
+    ec = json.loads((Path(run_dir) / 'effective_config.json').read_text()); cap = Capture(Path(dataset))
+    rp = Path(dataset) / 'reconstruction/metric_alignment/depth_scale_report.json'
+    e = json.loads(rp.read_text())['median_absolute_depth_error_m'] if rp.exists() else 0.
+    fs = FreeSpace(ec['voxel_m'], e, ec['segmentation_alpha'])
+    for i in np.linspace(0, len(cap.poses) - 1, min(ec['evidence_frames'], len(cap.poses))).astype(int):
+        po = cap.poses[i]; _, d, _ = cap.frame(po['frame_id']); fs.add(po['camera_from_world'], cap.K, d, ec['pixel_stride'])
+    return fs
+
+
+def run(run_dir, dataset, carve=False):
     run_dir = Path(run_dir); z = np.load(run_dir / 'reconstruction.npz'); P, L, plane0 = z['points'], z['labels'], z['plane']
     oi = json.loads((run_dir / 'object_init.json').read_text())
     prm = {p['name']: p['value'] for p in oi['parameters']}
     cell = json.loads((run_dir / 'effective_config.json').read_text())['voxel_m']
     cad = {o.name: o.mesh for o in Capture(Path(dataset)).objects}
-    rows = []
+    rows = []; fs = free_space(run_dir, dataset) if carve else None
     for name, v in oi['target_selection']['instances'].items():
         if not (isinstance(v, dict) and 'object' in v):
             continue
@@ -28,8 +39,8 @@ def run(run_dir, dataset):
         sup = v.get('local_support_plane'); base = np.asarray(sup['plane']) if sup else plane0
         tt = sup['threshold_m'] if sup else prm['object_height_threshold_m']
         r = prm['solid_lateral_radius_m']
-        fill, _ = occlusion_filled_solid(pts, base, cell, r)
-        mm, info = mass_model(pts, base, cell, r, prm['dbscan_eps_m'], prm['dbscan_min_samples'], tt)
+        fill, _ = occlusion_filled_solid(pts, base, cell, r, free=fs)
+        mm, info = mass_model(pts, base, cell, r, prm['dbscan_eps_m'], prm['dbscan_min_samples'], tt, free=fs)
         m = cad.get(name)
         if m is None:
             continue
@@ -53,9 +64,9 @@ def run(run_dir, dataset):
 
 
 if __name__ == '__main__':
-    a = sys.argv[1:]; out = []
+    a = sys.argv[1:]; carve = '--carve' in a; a = [x for x in a if x != '--carve']; out = []
     for rd, ds in zip(a[::2], a[1::2]):
-        out += run(rd, ds)
+        out += run(rd, ds, carve)
     for r in out:
         print(f"{r['scene']} {r['target']:16s} horiz mm: fill {r['table_filled']['horizontal_mm']:5.1f} | mass {r['mass_model']['horizontal_mm']:5.1f} | "
               f"centroid {r['centroid']['horizontal_mm']:5.1f} || vert mm fill {r['table_filled']['vertical_mm']:5.1f} mass {r['mass_model']['vertical_mm']:5.1f} || "
@@ -65,4 +76,4 @@ if __name__ == '__main__':
     for k in ('centroid_rule', 'max_rule'):
         print(k, 'covers CAD 3-D error in', sum(r['radius_mm'][k] >= r['error3d_mm'] for r in out), '/', len(out),
               '| radius median mm', round(float(np.median([r['radius_mm'][k] for r in out])), 1))
-    Path('../runs/com_vs_cad.json').write_text(json.dumps(out, indent=1, default=float))
+    Path('../runs/com_vs_cad' + ('_carved' if carve else '') + ('_labware' if 'lw' in a[0] else '') + '.json').write_text(json.dumps(out, indent=1, default=float))

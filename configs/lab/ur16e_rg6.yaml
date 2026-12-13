@@ -1,0 +1,41 @@
+# Lab parameters for the real-robot test: fill every `null` IN THE LAB (measured / read off the hardware).
+# `grasp_planner lab-export` refuses to run while a required field is null. Nothing here moves a robot.
+# ros2/execute_plan.py reads the motion/gripper sections; execution needs human authorization (see README).
+
+robot:
+  urdf: configs/robots/ur16e/ur16e_kinematic.urdf   # kinematics + collision meshes
+  base_link: base_link        # frame of the exported plans; MoveIt planning frame of the UR (ur_moveit_config)
+  tip_link: tool0
+  moveit_group: ur_manipulator
+  model_confirmed: null       # true after reading the type plate: is it a UR16e? (else: other configs/robots folder)
+
+gripper:
+  config: configs/grippers/rg6.yaml
+  model_confirmed: null       # true after reading the type plate: is it an RG6?
+  # flange_from_mount = translation along tool0 z + rotation about tool0 z (RG6 base_link = its mounting face)
+  quick_changer_thickness_m: null   # robot-side Quick Changer thickness [m]: datasheet value checked with a caliper
+  mount_yaw_deg: null               # angle of the gripper about tool0 z [deg]: 0 = RG6 model x along tool0 x; check by jogging
+  mount_source: null                # e.g. "caliper 2027-01-xx + datasheet QC-R"
+  command_service: /onrobot/sendCommand   # onrobot-ros2 SetCommand service (width in 1/10 mm, 'c' = close with force)
+  settle_s: 2.0                     # wait after a gripper command (the service returns before the jaws stop)
+
+calibration:
+  # How the Label Factory world frame relates to robot.base_link:
+  #   lf_world_is_robot_base: the LF camera poses were computed from the robot's tf (base_link -> tool0) and the
+  #                           flange-camera calibration (old LF: moveit_configs.base_link_name = base_link) -> identity
+  #   touch_points:           touch >= 4 marked points with the TCP and fill touch_points_csv
+  #                           (columns frame_id,u,v,x_base,y_base,z_base; grasp_planner calibrate)
+  mode: null
+  touch_points_csv: null
+  flange_camera_source: null  # where the LF flange-camera matrix comes from (e.g. "LF start_cam_flange_calib 2027-01-xx")
+
+selection:
+  require_mechanics_pass: true   # export only grasps with slip PASS, twist PASS, squeeze not FAIL (would not be dropped
+                                 # under the conservative mass/friction intervals)
+
+motion:
+  approach_speed_m_s: 0.02    # TCP speed along the straight approach / retreat (contact zone: the gripper closing speed)
+  free_velocity_scaling: 0.1  # MoveIt scaling for the free move to the pregrasp
+  free_acceleration_scaling: 0.1
+  hover_m: 0.02               # --stop-at hover: stop this far before the grasp pose along the approach
+  start_tolerance_deg: 1.0    # the arm must be this close to the planned pregrasp before the approach starts

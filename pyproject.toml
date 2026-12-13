@@ -10,6 +10,8 @@ dependencies = ["numpy>=1.24","scipy>=1.11","Pillow>=10","PyYAML>=6","trimesh>=4
 api = ["fastapi>=0.115","starlette>=1.0","uvicorn>=0.30"]
 # starlette>=1.0 TestClient imports httpx2 (not httpx); found in the 2026-12-03 baseline audit
 test = ["pytest>=8","httpx2>=2.0"]
+# physics pick & place simulation (evaluation only; grasp_planner/physics_sim.py), tested with mujoco 4.1.0
+sim = ["mujoco>=4.1"]
 [project.scripts]
 grasp-v3 = "grasp_planner.cli:main"
 [tool.setuptools.packages.find]

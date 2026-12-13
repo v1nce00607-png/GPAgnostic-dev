@@ -57,6 +57,78 @@ Example run on a Label Factory scene with the observed-object configuration:
 
 The planner requires the original capture data (not included).
 
+## Real-robot preparation (no motion is ever started by this code)
+
+The planner stays robot-agnostic; these tools turn a finished run into files for a supervised robot test.
+
+1. **Calibration (Label Factory world -> robot base).**
+   - Pick at least 4 well-spread points visible in one Label Factory frame (for example, table corners or marker corners).
+   - Note their pixels (u, v) and touch each one with the robot TCP. Write `frame_id,u,v,x_base,y_base,z_base` to a CSV.
+   - Then run:
+   ```powershell
+   .\.venv\Scripts\python.exe -m grasp_planner.cli calibrate --dataset ..\data\0000 --points touch.csv --output calibration.json
+   ```
+   - The command reports the fit residuals and the leave-one-out errors in mm. No threshold is applied: the operator accepts or rejects the calibration.
+2. **Plan export for ROS 2 / MoveIt.**
+   ```powershell
+   .\.venv\Scripts\python.exe -m grasp_planner.cli export-robot --run ..\runs\example --calibration calibration.json --output robot_plans [--urdf robot.urdf --base-link base_link --tip-link tool0 --flange-from-mount mount.json]
+   ```
+   - **Selection.** Per gripper and object, it writes the first k geometry-PASS grasps (default 3). The order is fixed in advance: mechanics ranking (slip PASS, twist PASS, squeeze-out not FAIL, smaller worst-case COM lever, score), otherwise score. A grasp that only repeats an already selected one, up to the 180° jaw symmetry, is skipped.
+   - **Plan steps** in the robot base frame:
+     1. pregrasp;
+     2. straight approach; the last `sensor_uncertainty_m` is a slow contact zone (at most the jaw closing speed);
+     3. close (width plus the force interval; minimum = max of the slip and twist requirements);
+     4. lift, hold and lower along the support normal. Only with the `lift` gate PASS, slip PASS, twist not FAIL and a positive allowed acceleration; acceleration capped by the mechanics `accel_allowed_m_s2`. Hold time: `--hold-s`;
+     5. open;
+     6. straight retreat.
+   - **Optional reachability.** With a URDF, IK reachability is checked for every waypoint.
+   - **Other outputs:**
+     - `scene_base.ply`: the observed scene in the base frame, for the MoveIt planning scene;
+     - `trial_log.csv`: a template for recording trials.
+   - Every plan stays `executable=false`.
+3. **MoveIt plan-only check.** `ros2/check_plans.py` runs on a ROS 2 machine with the robot's MoveIt.
+   - It checks collision-free IK at the pregrasp, then the Cartesian approach, lift/lower (if exported) and retreat fractions. The tool is not attached in the MoveIt scene, so the carried-object check is the planner's `lift` gate.
+   - It does not execute anything. It was written without a robot and has not been run yet.
+
+Physical execution requires human authorization, reduced speed, an operator at the emergency stop, and a dry run above the table first.
+
+### Prepared target: UR16e + OnRobot RG6 (robot model not yet confirmed on site)
+
+- **Arm kinematics.** `configs/robots/ur16e/` holds verbatim copies of the official UR16e kinematics and joint limits (Universal_Robots_ROS2_Description, humble, commit b8de82c; nominal, not the robot's factory calibration). `scripts/ur_kinematic_urdf.py` turns them into `ur16e_kinematic.urdf` (kinematics + collision meshes, same frames as `ur_macro.xacro`). The controller frame `base` is the root, so TCP coordinates read on the pendant can go into the calibration CSV unchanged. `tests/test_ur16e.py` checks FK against the UR DH model and an IK round trip.
+- **Mounting.** `configs/robots/ur16e/flange_from_mount_rg6.json` is a template (`tool0` -> RG6 mounting face). Its matrix is not measured, and the export refuses to run with it until it is filled in.
+- **Commands.**
+  ```powershell
+  .\.venv\Scripts\python.exe -m grasp_planner.cli export-robot --run ..\runs\<run with RG6> --calibration calibration.json --output robot_plans --urdf configs\robots\ur16e\ur16e_kinematic.urdf --base-link base --tip-link tool0 --flange-from-mount configs\robots\ur16e\flange_from_mount_rg6.json
+  ```
+  On the ROS 2 machine (ROS 2 Humble, Universal_Robots_ROS2_Driver with `ur_type:=ur16e`, ur_moveit_config): `python3 ros2/check_plans.py robot_plans --group ur_manipulator --link tool0 --poses flange`.
+- **Arm collision.** The URDF also carries the official UR16e collision meshes (`configs/robots/ur16e/meshes/`, BSD-3, see `SOURCE.txt`). The export tries every IK branch of the pregrasp and keeps the first one whose dense straight approach (5 mm steps, one branch) stays within the joint limits and keeps the arm meshes at least `sensor_uncertainty_m` away from the observed points and the support plane. Otherwise the next grasp is used. The checked joint path is written into `plans.json`.
+- **Gripper driver.** The RG6 is driven by the ABC-iRobotics `onrobot-ros2` package (Modbus TCP; tested by its authors on the RG6 under ROS 2 Humble). The executor uses its `/onrobot/sendCommand` service: width in 1/10 mm, `c` = close with the driver's force.
+
+### Lab workflow: fill one parameter file, then run
+
+Everything measured in the lab goes into **`configs/lab/ur16e_rg6.yaml`**. Copy it, then fill every `null`:
+
+| field | where it comes from |
+|---|---|
+| `robot.model_confirmed`, `gripper.model_confirmed` | type plates (UR16e? RG6?) |
+| `gripper.quick_changer_thickness_m`, `mount_yaw_deg`, `mount_source` | caliper + datasheet; yaw checked by jogging |
+| `calibration.mode` (+ `touch_points_csv`), `flange_camera_source` | how the Label Factory camera poses relate to the robot base (see the comments in the file) |
+
+`selection.require_mechanics_pass: true` (default) exports only grasps with slip PASS, twist PASS and squeeze not FAIL, i.e. grasps the conservative mechanics does not predict to be dropped. `lab-export` refuses to run while a required field is `null`.
+
+```bash
+# 1. plan on the LF recording of the lab scene (RG6 only)
+python -m grasp_planner.cli run --dataset <LF recording> --config configs/planner_Q2_final.yaml --gripper configs/grippers/rg6.yaml --output lab_run
+# 2. robot-frame plans + MoveIt scene from the lab parameters (moves nothing)
+python -m grasp_planner.cli lab-export --lab my_lab.yaml --run lab_run --output lab_plans
+# 3. on the ROS 2 machine: plan-only MoveIt check (moves nothing)
+python3 ros2/check_plans.py lab_plans --group ur_manipulator --link tool0 --poses flange
+# 4. MOVES THE ROBOT, only with human authorization, pendant speed slider low, operator at the E-stop:
+python3 ros2/execute_plan.py lab_plans --plan <plan_id> --stop-at pregrasp --authorized-by "<name>"   # then hover, then grasp
+```
+
+`ros2/execute_plan.py` opens the gripper, moves to the pregrasp with MoveIt (free move: support plane, observed points as 2 cm cubes, gripper box on `tool0`), then runs exactly the exported joint path: `--stop-at hover` stops `motion.hover_m` before the grasp, `--stop-at grasp` closes, opens and retreats. There is no lift. It asks for a typed `yes` before every motion. **Status: written without a robot or ROS installation and not yet run.** Test it first with fake hardware or URSim.
+
 ## Documentation
 
 - `docs/ARCHITECTURE.md`: data flow, modules, and important functions (Q2).

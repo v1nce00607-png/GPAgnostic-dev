@@ -1,3 +1,4 @@
+from pathlib import Path
 """CAD-independent object initialization on a synthetic table + tool scene (no dataset needed)."""
 from types import SimpleNamespace
 import numpy as np
@@ -109,3 +110,64 @@ def test_mass_model_leaning_slab_com_and_noise():
     assert info['isolated_points_dropped'] >= 1 and info['sections_above_base'] > 5
     assert np.linalg.norm(mm.center_mass[:2] - true[:2]) < .006 < np.linalg.norm(fill.center_mass[:2] - true[:2])
     assert mm.volume < .6 * fill.volume
+
+
+def test_space_carving_opens_space_under_raised_slab():
+    """A 60x40x5 mm slab 20 mm above the table, observed by its top points only. The table-filled solid fills the
+    20 mm gap; oblique depth views (ray-cast) see the table under its edges, so that fill is carved. Every observed
+    point stays inside the carved solid, and a view that only sees the slab top carves nothing below it."""
+    import numpy as np, trimesh
+    from grasp_planner.object_init import occlusion_filled_solid, FreeSpace
+    rng = np.random.default_rng(0); plane = np.array([0., 0, 1, 0]); cell = .003
+    slab = trimesh.creation.box(extents=[.06, .04, .005]); slab.apply_translation([0, 0, .0225])
+    table = trimesh.creation.box(extents=[.6, .6, .01]); table.apply_translation([0, 0, -.005])
+    world = trimesh.util.concatenate([slab, table])
+    pts = np.column_stack([rng.uniform(-.03, .03, 3000), rng.uniform(-.02, .02, 3000), np.full(3000, .025)])
+    K = np.array([[200., 0, 80], [0, 200., 60], [0, 0, 1]])
+    def view(eye):
+        z = -np.asarray(eye) / np.linalg.norm(eye); x = np.cross([0, 0, 1], z); x /= np.linalg.norm(x); y = np.cross(z, x)
+        R = np.column_stack([x, y, z]); T = np.eye(4); T[:3, :3] = R.T; T[:3, 3] = -R.T @ eye
+        v, u = np.mgrid[0:120, 0:160]; d = np.column_stack([(u.ravel() - 80) / 200, (v.ravel() - 60) / 200, np.ones(u.size)])
+        loc, ray, _ = world.ray.intersects_location(np.tile(eye, (len(d), 1)), d @ R.T, multiple_hits=False)
+        depth = np.zeros(u.size); depth[ray] = (loc - eye) @ z
+        return T, depth.reshape(120, 160)
+    full, _ = occlusion_filled_solid(pts, plane, cell, .003)
+    fs = FreeSpace(cell, .0005, .01)
+    for a in np.linspace(0, 2 * np.pi, 8, endpoint=False):
+        T, D = view(np.array([.25 * np.cos(a), .25 * np.sin(a), .12])); fs.add(T, K, D, 1)
+    carved, info = occlusion_filled_solid(pts, plane, cell, .003, free=fs)
+    assert info['carved_samples'] > 0 and carved.is_watertight
+    assert carved.volume < .6 * full.volume
+    assert (trimesh.proximity.signed_distance(carved, pts[::10]) > -1e-3).all()   # observed points stay inside
+    top_only = FreeSpace(cell, .0005, .01); T, D = view(np.array([0., 1e-4, .3])); top_only.add(T, K, D, 1); top_only.add(T, K, D, 1)
+    c2, i2 = occlusion_filled_solid(pts, plane, cell, .003, free=top_only)
+    under_mid, under_edge = [[0, 0, .01]], [[.022, 0, .008]]
+    assert c2.contains(under_mid)[0] and c2.contains(under_edge)[0]   # straight down: the gap under the slab is hidden
+    assert full.contains(under_edge)[0] and not carved.contains(under_edge)[0]   # oblique views see under the edge
+
+
+def test_alignment_observed_signed_counts_only_points_outside():
+    """Observed mode: points deep INSIDE their own solid (fill) are consistent; points outside beyond half a cell
+    diagonal are not. The Q2 unsigned median would fail the first case (median depth 10 mm > 8 mm)."""
+    import numpy as np, trimesh
+    from grasp_planner.reconstruction import alignment
+    box = trimesh.creation.box(extents=[.06, .06, .04]); box.apply_translation([0, 0, .02])
+    cfg = GeometryConfig(voxel_m=.003, alignment_observed_signed=True)
+    o = SimpleNamespace(id=1, name='t', mesh=box, source='observed')
+    def run(p):
+        rec = SimpleNamespace(points=np.asarray(p, float), labels=np.ones(len(p), int))
+        return alignment(SimpleNamespace(objects=[o]), rec, cfg)['t']['status']
+    rng = np.random.default_rng(0)
+    inside = np.column_stack([rng.uniform(-.02, .02, 500), rng.uniform(-.02, .02, 500), rng.uniform(.005, .03, 500)])
+    assert run(inside) == 'PASS'
+    assert run(inside + [0, 0, .03]) == 'FAIL'   # most points 0-20 mm above the solid's top
+    # depth noise: 10 % of points 4 mm below the base (p95 outside = 4 mm > 2.6 mm discretization limit)
+    low = inside.copy(); low[:50, 2] = -.004
+    assert run(low) == 'FAIL'   # no depth-error report -> e = 0, discretization limit only
+    root = Path(__file__).parent / '_lf_tmp'; rp = root / 'reconstruction/metric_alignment'; rp.mkdir(parents=True, exist_ok=True)
+    (rp / 'depth_scale_report.json').write_text('{"median_absolute_depth_error_m": 0.002}')
+    try:
+        st = alignment(SimpleNamespace(objects=[o], root=root), SimpleNamespace(points=low, labels=np.ones(len(low), int)), cfg)['t']
+        assert st['status'] == 'PASS' and abs(st['limit_p95_m'] - (np.sqrt(3) / 2 * .003 + 1.6449 * 1.4826 * .002)) < 1e-5
+    finally:
+        import shutil; shutil.rmtree(root)

@@ -1,0 +1,6 @@
+{
+  "matrix": null,
+  "source": "NOT MEASURED",
+  "frames": "tool0 (UR flange, z out of the flange) -> RG6 model base_link (grasp_planner/assets/onrobot_rg6/model.urdf: the gripper's mounting face)",
+  "how_to": "Fill 'matrix' (4x4, metres) from the mounting: translation along tool0 z = thickness of the robot-side OnRobot Quick Changer (datasheet, checked with a caliper); rotation about tool0 z = mounting angle of the gripper (direction of the jaw axis in tool0), checked by jogging; set 'source' to the datasheet / measurement used."
+}

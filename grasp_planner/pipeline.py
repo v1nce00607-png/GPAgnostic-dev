@@ -117,8 +117,9 @@ def finish(cap,rec,rows,specs,cfg,out):
         mr={}
         for r in sorted((r for r in rows if r['status']=='PASS' and 'mechanics' in r),key=mechanical_rank_key,reverse=True):
             m=r['mechanics'];mr.setdefault(r['hardware'],{}).setdefault(r['object_instance'],[]).append(dict(id=r['id'],slip_status=m.get('slip_status'),
-                lever_worst_m=m.get('lever_worst_m'),x_excess_m=m.get('x_excess_m'),slip_force_required_n=m.get('slip_force_required_n'),score=r.get('score')))
-        save(out/'mechanics_ranking.json',dict(meaning='geometry PASS only, ranked by slip status, worst-case COM lever arm, geometric score; '
+                lever_worst_m=m.get('lever_worst_m'),x_excess_m=m.get('x_excess_m'),slip_force_required_n=m.get('slip_force_required_n'),score=r.get('score'),
+                twist_status=m.get('twist_status'),squeeze_status=m.get('squeeze_status'),accel_allowed_m_s2=m.get('accel_allowed_m_s2'),twist_force_required_n=m.get('twist_force_required_n')))
+        save(out/'mechanics_ranking.json',dict(meaning='geometry PASS only, ranked by slip status, twist status, squeeze-out not FAIL, worst-case COM lever arm, geometric score; '
              'mass and friction are ASSUMED intervals, COM is an ESTIMATE (uniform density); not physical validation',ranking=mr))
     for h in specs:
         save(out/f'top10_{h.name}.json',[r for r in rows if r['hardware']==h.name][:cfg.top_k])

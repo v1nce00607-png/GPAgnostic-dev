@@ -1,7 +1,9 @@
 """Calibrated metric RGB-D voxel fusion; supplied poses, no hidden registration."""
 
 from dataclasses import dataclass
-import time, numpy as np, trimesh
+import json, time, numpy as np, trimesh
+from pathlib import Path
+from scipy.stats import norm
 from scipy.spatial import cKDTree
 from .models import transform, unit, save, check
 
@@ -184,6 +186,23 @@ def alignment(cap, rec, cfg):
             result[o.name] = check(False, reason="No observed target points")
             continue
         ids = np.linspace(0, len(p) - 1, min(len(p), 3000)).astype(int)
+        if cfg.alignment_observed_signed and getattr(o, "source", "annotated_cad") == "observed":
+            # The observed solid is BUILT from these points (envelope + fill), so the unsigned distance measures
+            # fill depth, not alignment. Consistency = no point lies OUTSIDE its own solid beyond the iso-surface
+            # discretization of the marching-cubes grid (sqrt(3)/2*voxel, half a cell diagonal) plus the measured
+            # depth noise at the tested quantile: limit(q) = sqrt(3)/2*voxel + Phi^-1(q)*1.4826*e_LF. Median: noise
+            # term 0. p95: one-sided 1.645 sigma (lw0004: outside points all lie 0-6 mm BELOW the support plane).
+            out_d = np.maximum(-trimesh.proximity.signed_distance(o.mesh, p[ids]), 0.)
+            rp = Path(getattr(cap, "root", "")) / "reconstruction/metric_alignment/depth_scale_report.json"
+            e = float(json.loads(rp.read_text())["median_absolute_depth_error_m"]) if getattr(cap, "root", None) and rp.exists() else 0.
+            lim = float(np.sqrt(3) / 2 * cfg.voxel_m); lim95 = lim + float(norm.ppf(0.95)) * 1.4826 * e
+            med, q = float(np.median(out_d)), float(np.quantile(out_d, 0.95))
+            result[o.name] = check(med <= lim and q <= lim95, observed_points=len(p), tested_points=len(ids),
+                                   outside_median_m=med, outside_p95_m=q, limit_m=lim, limit_p95_m=lim95, depth_error_m=e,
+                                   outside_fraction=float(np.mean(out_d > 0)),
+                                   limit_formula="median: sqrt(3)/2*voxel; p95: + Phi^-1(0.95)*1.4826*e_LF (Label Factory measured depth error)",
+                                   meaning="observed points outside their own occlusion-filled solid (construction consistency), not pose or shape ground truth")
+            continue
         _, d, _ = trimesh.proximity.closest_point(o.mesh, p[ids])
         med = float(np.median(d))
         q = float(np.quantile(d, 0.95))

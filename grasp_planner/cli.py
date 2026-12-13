@@ -16,7 +16,70 @@ def main():
     a.add_argument("--port", type=int, default=8000)
     a = sub.add_parser("schemas")
     a.add_argument("--output", default="docs")
+    a = sub.add_parser("calibrate", help="LF world -> robot base from touched points (writes calibration.json; moves nothing)")
+    a.add_argument("--dataset", required=True)
+    a.add_argument("--points", required=True, help="CSV: frame_id,u,v,x_base,y_base,z_base (metres)")
+    a.add_argument("--output", required=True)
+    a = sub.add_parser("export-robot", help="robot-frame plans for ROS 2 / MoveIt (files only; executable=false)")
+    a.add_argument("--run", required=True)
+    a.add_argument("--calibration", required=True)
+    a.add_argument("--output", required=True)
+    a.add_argument("--k", type=int, default=3, help="plans per gripper and object (backups in rank order)")
+    a.add_argument("--urdf")
+    a.add_argument("--base-link", default="base_link")
+    a.add_argument("--tip-link", default="tool0")
+    a.add_argument("--flange-from-mount", help="JSON file with a 4x4 matrix (gripper mounting spec)")
+    a.add_argument("--hold-s", type=float, default=2.0, help="lift-and-return: hold time at the top (task parameter)")
+    a.add_argument("--require-mechanics-pass", action="store_true", help="export only slip PASS + twist PASS + squeeze not FAIL grasps")
+    a = sub.add_parser("lab-export", help="robot-frame plans from the lab parameter file (configs/lab/*.yaml); moves nothing")
+    a.add_argument("--lab", required=True); a.add_argument("--run", required=True); a.add_argument("--output", required=True)
+    a.add_argument("--dataset", help="LF recording (only for calibration.mode touch_points)")
+    a.add_argument("--k", type=int, default=3, help="plans per gripper and object (backups in rank order)")
+    a = sub.add_parser("simulate-pick-place", help="KINEMATIC pick & place animation of planned grasps (no physics)")
+    a.add_argument("--run", required=True); a.add_argument("--output", required=True)
+    a.add_argument("--candidate", help="one candidate id (default: per gripper/object, mechanics order)")
+    a.add_argument("--per-object", type=int, default=1)
+    a = sub.add_parser("simulate-physics", help="PHYSICS (MuJoCo) pick & place of planned grasps; needs the sim extra")
+    a.add_argument("--run", required=True); a.add_argument("--output", required=True)
+    a.add_argument("--candidate"); a.add_argument("--per-object", type=int, default=1)
+    a.add_argument("--v-max", type=float, default=0.1, help="TCP speed limit [m/s] (task parameter)")
     args = p.parse_args()
+    if args.cmd == "calibrate":
+        from .robot_export import calibrate_csv
+
+        c = calibrate_csv(args.dataset, args.points, args.output)
+        print(json.dumps({k: c[k] for k in ("points", "rms_mm", "max_mm", "leave_one_out_mm")}, indent=2))
+        return
+    if args.cmd == "simulate-physics":
+        from .physics_sim import run as phys
+
+        res = phys(args.run, args.output, args.candidate, args.per_object, args.v_max)
+        print(len([r for r in res if r.get("cases")]), "simulated in physics ->", args.output)
+        return
+    if args.cmd == "simulate-pick-place":
+        from .pick_place_sim import run as sim
+
+        res = sim(args.run, args.output, args.candidate, args.per_object)
+        print(sum(r["status"] == "PASS" for r in res), "of", len(res), "simulated pick & place PASS (kinematic) ->", args.output)
+        return
+    if args.cmd == "lab-export":
+        from .lab import export as lab_export
+
+        plans = lab_export(args.lab, args.run, args.output, args.dataset, args.k)
+        print(len(plans), "plans written to", args.output, "(executable=false; next: ros2/check_plans.py, then ros2/execute_plan.py)")
+        return
+    if args.cmd == "export-robot":
+        from .robot_export import export
+
+        F = json.loads(Path(args.flange_from_mount).read_text()) if args.flange_from_mount else None
+        if isinstance(F, dict):   # {matrix, source, how_to}: a template without a measured matrix must not run
+            if F.get('matrix') is None:
+                raise SystemExit(f'{args.flange_from_mount}: flange_from_mount not measured yet. ' + F.get('how_to', ''))
+            F = F['matrix']
+        plans = export(args.run, args.calibration, args.output, args.k, args.urdf, args.base_link, args.tip_link, F, args.hold_s,
+                       require_mechanics_pass=args.require_mechanics_pass)
+        print(len(plans), "plans written to", args.output, "(executable=false)")
+        return
     if args.cmd == "run":
         from .pipeline import run
 
