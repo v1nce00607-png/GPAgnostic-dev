@@ -210,6 +210,8 @@ def characterize(mesh,points,plane,cell,cfg,mm=None,depth_err_m=0.):
     com_r=float(np.linalg.norm(com-points.mean(0))+cell/2)
     rho=cfg.object_density_interval_kg_m3
     mass=[vol*rho[0],vol*rho[1]] if vol else None
+    cap=cfg.object_mass_max_kg;above=bool(mass and cap and mass[0]>cap)
+    if mass and cap:mass=[min(mass[0],cap),min(mass[1],cap)]   # objects above the envelope are out of scope, not heavier grasps
     return T,dict(
         frame='columns of world_from_object rotation: major axis, minor axis, support normal',
         principal_axes_world=dict(major=major,minor=minor,normal=n),
@@ -220,7 +222,8 @@ def characterize(mesh,points,plane,cell,cfg,mm=None,depth_err_m=0.):
         center_of_mass_world_m=(dict(value=com,radius_m=com_r,source='estimated',
                                     assumptions='uniform density over the occlusion-filled solid; radius = |COM - observed-point centroid| + cell/2 (model disagreement)')
                                 if mm is None else mass_model_com(mm,com,points,cell,depth_err_m)),
-        mass_kg=dict(interval=mass,source='assumed',assumptions=f'volume (estimated, upper bound) x density interval {list(rho)} kg/m^3 (assumed material range)'),
+        mass_kg=dict(interval=mass,source='assumed',assumptions=f'volume (estimated, upper bound) x density interval {list(rho)} kg/m^3 (assumed material range)'
+                    +(f'; capped at the operating envelope {cap} kg (user decision)' if cap else ''),above_envelope=above),
         friction_coefficient=dict(interval=list(cfg.object_friction_interval),source='assumed',assumptions='conservative material-pair range; not measured'))
 
 def mass_model_com(mm,com_fill,points,cell,depth_err_m=0.):

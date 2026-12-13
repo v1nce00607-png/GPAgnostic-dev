@@ -35,6 +35,12 @@ def main():
     a.add_argument("--lab", required=True); a.add_argument("--run", required=True); a.add_argument("--output", required=True)
     a.add_argument("--dataset", help="LF recording (only for calibration.mode touch_points)")
     a.add_argument("--k", type=int, default=3, help="plans per gripper and object (backups in rank order)")
+    phys_args = lambda a: (a.add_argument("--lift-m", type=float, default=.1), a.add_argument("--v", type=float, default=.1, help="lift speed [m/s]"),
+                           a.add_argument("--max-slip-mm", type=float, default=10.), a.add_argument("--max-twist-deg", type=float, default=10., help="task tolerance: tool motion in the jaws (user-confirmed 2026-12-13)"))
+    phys_args(a)  # lab-export runs the physics check itself (user decision 2026-12-13)
+    a = sub.add_parser("physics-check", help="re-run the MuJoCo lift test on exported plans (lab-export already runs it); marks status.physics_sim")
+    a.add_argument("--plans", required=True); a.add_argument("--run", required=True)
+    phys_args(a)
     a = sub.add_parser("simulate-pick-place", help="KINEMATIC pick & place animation of planned grasps (no physics)")
     a.add_argument("--run", required=True); a.add_argument("--output", required=True)
     a.add_argument("--candidate", help="one candidate id (default: per gripper/object, mechanics order)")
@@ -62,11 +68,21 @@ def main():
         res = sim(args.run, args.output, args.candidate, args.per_object)
         print(sum(r["status"] == "PASS" for r in res), "of", len(res), "simulated pick & place PASS (kinematic) ->", args.output)
         return
+    if args.cmd == "physics-check":
+        from .physics_sim import check_plans
+
+        res = check_plans(args.plans, args.run, args.lift_m, args.v, max_slip_mm=args.max_slip_mm, max_twist_deg=args.max_twist_deg)
+        print(sum(r["status"] == "PASS" for r in res), "of", len(res), "plans hold the tool in simulation (status.physics_sim) ->", args.plans)
+        return
     if args.cmd == "lab-export":
         from .lab import export as lab_export
 
         plans = lab_export(args.lab, args.run, args.output, args.dataset, args.k)
-        print(len(plans), "plans written to", args.output, "(executable=false; next: ros2/check_plans.py, then ros2/execute_plan.py)")
+        print(len(plans), "plans written to", args.output, "- physics check (MuJoCo) ...", flush=True)
+        from .physics_sim import check_plans
+
+        res = check_plans(args.output, args.run, args.lift_m, args.v, max_slip_mm=args.max_slip_mm, max_twist_deg=args.max_twist_deg)
+        print(sum(r["status"] == "PASS" for r in res), "of", len(res), "plans hold the tool in simulation (status.physics_sim; executable=false; next: ros2/check_plans.py, then ros2/execute_plan.py)")
         return
     if args.cmd == "export-robot":
         from .robot_export import export

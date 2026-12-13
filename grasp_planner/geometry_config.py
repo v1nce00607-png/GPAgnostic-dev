@@ -210,6 +210,7 @@ class GeometryConfig(Strict):
     segmentation_alpha: float=Field(.01,gt=0,lt=.5)          # stated false-positive probability of the table/object height split
     object_extent_envelope_m: tuple[float,float]=(.02,.40)   # operating envelope: graspable small tools (specification)
     object_density_interval_kg_m3: tuple[float,float]=(900.,8000.)  # ASSUMED material range (plastic .. steel)
+    object_mass_max_kg: float|None=Field(None,gt=0)   # operating envelope (user decision 2026-12-13: 0.4 kg for the lab): caps the mass interval; None = volume x density only
     transport_acceleration_max_m_s2: float=Field(1.2,gt=0)   # ASSUMED: UR default linear TCP acceleration (movel a=1.2); replace by the robot adapter's configured limit
     mechanics_report: bool=False   # report-only per-candidate mechanics (COM lever, slip force); never changes a gate or status
     com_mass_model: bool=False   # report-only COM from object_init.mass_model (collision solid unchanged)

@@ -45,7 +45,7 @@ Python 3.10 or newer is required, along with a platform-compatible installation 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -U pip
-.\.venv\Scripts\python.exe -m pip install -c requirements-tested-baseline.txt -e ".[api,test]"
+.\.venv\Scripts\python.exe -m pip install -c requirements-tested-baseline.txt -e ".[api,test,sim]"
 bash run_tests.sh
 ```
 
@@ -119,7 +119,9 @@ Everything measured in the lab goes into **`configs/lab/ur16e_rg6.yaml`**. Copy 
 ```bash
 # 1. plan on the LF recording of the lab scene (RG6 only); my_planner_lab.yaml = copy of configs/planner_lab.yaml with workspace_bounds_m filled (Q2_final has no mechanics -> lab-export would skip every grasp)
 python -m grasp_planner.cli run --dataset <LF recording> --config my_planner_lab.yaml --gripper configs/grippers/rg6.yaml --output lab_run
-# 2. robot-frame plans + MoveIt scene from the lab parameters (moves nothing)
+# 2. robot-frame plans + MoveIt scene from the lab parameters, then the physics second filter (MuJoCo, sim extra): every plan is lifted
+#    0.1 m in simulation, worst case m_max, mu_min and the COM moved by its estimated radius to the worst side (non-uniform density);
+#    PASS = held, slip <= 10 mm, twist <= 10 deg; the executor runs only PASS (moves nothing; ~85 s per plan)
 python -m grasp_planner.cli lab-export --lab my_lab.yaml --run lab_run --output lab_plans
 # 3. on the ROS 2 machine: plan-only MoveIt check (moves nothing)
 python3 ros2/check_plans.py lab_plans --group ur_manipulator --link tool0 --poses flange

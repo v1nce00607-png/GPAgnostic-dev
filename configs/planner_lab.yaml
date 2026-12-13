@@ -2,6 +2,7 @@
 # (needed by lab-export --require-mechanics-pass), mass-model COM. JSON is valid YAML.
 # FILL workspace_bounds_m: [[xmin,ymin,zmin],[xmax,ymax,zmax]] in the Label Factory world frame, the box the objects may be in
 #   (if LF world = robot base: jog the TCP to two opposite table corners, add ~0.05 m sideways and ~0.3 m up). The planner refuses null.
+# object_mass_max_kg 0.4: operating envelope, user decision 2026-12-13 (first 1.0) (caps the volume x density mass upper bound).
 # target_selection annotated_masks needs <recording>/sam6d_scene (LF masks); without it use "all_segments".
 {
  "dataset_id": "lab",
@@ -126,5 +127,6 @@
  "alignment_observed_signed": true,
  "com_mass_model": true,
  "approach_attached_points": true,
- "closure_pad_inset": true
+ "closure_pad_inset": true,
+ "object_mass_max_kg": 0.4
 }

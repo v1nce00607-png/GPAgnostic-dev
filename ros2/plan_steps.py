@@ -6,6 +6,8 @@ def check_executable(plan):
     R = plan.get('reachability') or {}
     if R.get('status') != 'REACHABLE' or 'joint_path' not in R or plan['status']['arm_collision'] != 'PASS':
         raise SystemExit('plan has no checked joint path (reachability / arm collision not PASS): not executable')
+    if plan['status'].get('physics_sim') != 'PASS':
+        raise SystemExit(f"physics_sim is {plan['status'].get('physics_sim', 'not run')}: run `python -m grasp_planner.cli lab-export` (it runs the physics check); only PASS plans are executed")
     return R
 
 

@@ -13,7 +13,8 @@ Model (table frame: z = support normal, origin on the support plane):
                datasheet jaw speed. Non-pad links are not simulated (their collisions are the kinematic checks).
                RG2/RG6 fingertips move on an arc; here the pads only slide along the jaw axis (approximation).
   contact      friction mu (slide), mu*rho (torsional; rho = contact-patch lever from the observed closure, the same
-               model as the mechanics report), condim 4. Cases: worst (mu_min, m_max) and best (mu_max, m_min).
+               model as the mechanics report), condim 4. Cases: worst (mu_min, m_max, COM moved by its estimated radius to the side
+               that maximises the gravity torque about the jaw axis: non-uniform density) and best (mu_max, m_min, uniform COM).
 Motions: trapezoidal speed profile, v_max (task parameter) and a_max = transport_acceleration_max_m_s2 (robot limit).
 Measured: tool pose relative to the gripper base (slip / twist while carried), pad contact at the top, final pose
 error at the place, drop. Physical success is NOT claimed: assumed mass/friction, rigid contacts, simplified pads.
@@ -41,8 +42,10 @@ def _quat(R):
     x, y, z, w = Rotation.from_matrix(R).as_quat(); return np.array([w, x, y, z])
 
 
-def build(g, cand, scene_pts, scene_labels, tool_id, rim, V_tool, plane, cfg, mass, mu, rho, F, path_world, cell):
-    """Returns (mjcf xml, hfield array, table_from_world, meta)."""
+def build(g, cand, scene_pts, scene_labels, tool_id, rim, V_tool, plane, cfg, mass, mu, rho, F, path_world, cell, com_shift=None):
+    """Returns (mjcf xml, hfield array, table_from_world, meta). com_shift (world, m): the tool's COM is moved by it from the
+    uniform-density centroid (non-uniform density, e.g. steel head / plastic handle); mass and inertia then come from an
+    explicit <inertial> (voxel point masses about the shifted COM), the geoms only give the contact shape."""
     M = path_world['M']; Tt = _table_frame(plane, M[:3, 3])
     pts = scene_pts @ Tt[:3, :3].T + Tt[:3, 3]; V = V_tool @ Tt[:3, :3].T + Tt[:3, 3]
     # height field over pick and place (+ margin)
@@ -84,6 +87,10 @@ def build(g, cand, scene_pts, scene_labels, tool_id, rim, V_tool, plane, cfg, ma
     a += ['</asset><worldbody>',
           f'<geom name="env" type="hfield" hfield="env" pos="{(lo[0] + hi[0]) / 2:.6f} {(lo[1] + hi[1]) / 2:.6f} 0" friction="{fr}" condim="4"/>',
           f'<body name="tool" pos="{_verts(com)}"><freejoint/>']
+    if com_shift is not None:
+        sh = Tt[:3, :3] @ np.asarray(com_shift, float); r = V - com - sh; mi = mass / len(V)
+        I = mi * ((r * r).sum() * np.eye(3) - r.T @ r) + mass * cell ** 2 / 6 * np.eye(3)
+        a += [f'<inertial pos="{_verts(sh)}" mass="{mass:.6f}" fullinertia="{I[0, 0]:.4e} {I[1, 1]:.4e} {I[2, 2]:.4e} {I[0, 1]:.4e} {I[0, 2]:.4e} {I[1, 2]:.4e}"/>']
     a += [f'<geom type="mesh" mesh="tool{k}" mass="{mass * n / len(V):.6f}" friction="{fr}" condim="4"/>' for k, n in enumerate(n_vox)]
     a += ['</body>', '<body name="target" mocap="true" pos="0 0 1"/>',
           '<body name="base" pos="0 0 1"><freejoint name="base"/><inertial pos="0 0 0" mass="1" diaginertia="0.01 0.01 0.01"/>']
@@ -96,7 +103,7 @@ def build(g, cand, scene_pts, scene_labels, tool_id, rim, V_tool, plane, cfg, ma
     a += [f'<position joint="slide{k}" kp="{F / 0.002:.1f}" forcelimited="true" forcerange="{-F:.2f} {F:.2f}" ctrlrange="0 {w_open / 2 + .005:.6f}"/>' for k in range(len(pads))]
     a += ['</actuator></mujoco>']
     meta = dict(table_from_world=Tt, hfield=dict(rows=int(ny), cols=int(nx), cell_m=cell, zmax_m=zmax, cells_clamped_under_tool=clamped), tool_parts=len(hulls),
-                tool_com_table=com, tool_volume_m3=float(vol), pad_count=len(pads), w_open=w_open, tool_display=(surf.vertices - com, surf.faces))
+                tool_com_table=com, tool_com_shift_m=None if com_shift is None else list(map(float, com_shift)), tool_volume_m3=float(vol), pad_count=len(pads), w_open=w_open, tool_display=(surf.vertices - com, surf.faces))
     return '\n'.join(a), H / zmax, meta
 
 
@@ -261,6 +268,18 @@ def case_inputs(cand, g, cfg, rec, prm, tool_mesh):
     return mass, mu, rho, F, oid, rim, V
 
 
+def worst_com_shift(cand, V, up):
+    """COM shift (world) of length r = the estimated COM radius that maximises the gravity torque about the jaw contact
+    axis: horizontal, perpendicular to the axis, away from it (same side as the uniform COM; +n if on the axis)."""
+    props = (cand.get('original_mesh_audit') or {}).get('properties') or {}; r = float((props.get('center_of_mass_world_m') or {}).get('radius_m') or 0.)
+    c1, c2 = np.asarray(cand['contacts_world_m'], float)[:2]; a = (c2 - c1) / np.linalg.norm(c2 - c1)
+    n = np.cross(a, up)
+    if np.linalg.norm(n) < 1e-6:   # vertical jaw axis: gravity gives no torque about it; shift sideways (slip lever)
+        n = np.cross(a, [1., 0, 0]) if abs(a[0]) < .9 else np.cross(a, [0, 1., 0])
+    n /= np.linalg.norm(n); side = np.sign((np.asarray(V).mean(0) - c1) @ n) or 1.
+    return side * r * n
+
+
 def vertical_test(cand, g, cfg, rec, prm, tool_mesh, lift_m, v, hold_s=1.):
     """Grasp, lift straight up along the support normal by lift_m at speed v, hold hold_s, lower back, open; both mechanics
     cases. lift_m = a few mm: the PROBE LIFT (what a wrist F/T sensor and the jaw width would show); 0.1 m: a real lift."""
@@ -269,10 +288,11 @@ def vertical_test(cand, g, cfg, rec, prm, tool_mesh, lift_m, v, hold_s=1.):
         return dict(status='UNVERIFIED: mass or friction interval missing')
     up = np.asarray(rec.plane[:3], float) / np.linalg.norm(rec.plane[:3]); M = np.asarray(cand['world_from_mount'])
     M1 = M.copy(); M1[:3, 3] += lift_m * up; path = dict(M=M, M1=M1, M2=M1, M3=M); out = {}
-    for name, mm, uu in (('worst_mu_min_m_max', mass[1], mu[0]), ('best_mu_max_m_min', mass[0], mu[1])):
-        xml, H, meta = build(g, cand, rec.points, rec.labels, oid, rim, V, rec.plane, cfg, mm, uu, rho, F, path, cfg.voxel_m)
+    sh = worst_com_shift(cand, V, up)
+    for name, mm, uu, cs in (('worst_mu_min_m_max', mass[1], mu[0], sh), ('best_mu_max_m_min', mass[0], mu[1], None)):
+        xml, H, meta = build(g, cand, rec.points, rec.labels, oid, rim, V, rec.plane, cfg, mm, uu, rho, F, path, cfg.voxel_m, com_shift=cs)
         res, _ = run_case(xml, H, meta, path, g, cand, F, v, cfg.transport_acceleration_max_m_s2, g.spec.closing_speed_m_s, hold_s=hold_s)
-        out[name] = dict(mass_kg=mm, mu=uu, **res)
+        out[name] = dict(mass_kg=mm, mu=uu, com_shift_mm=None if cs is None else float(1e3 * np.linalg.norm(cs)), **res)
     return out
 
 
@@ -284,11 +304,11 @@ def simulate(cand, kin_path, g, cfg, rec, prm, tool_mesh, v_max=.1):
                a_max_m_s2=cfg.transport_acceleration_max_m_s2, cases={})
     if not mass or not mu:
         out['status'] = 'UNVERIFIED: mass or friction interval missing'; return out, None
-    frames_worst = None
-    for name, mm, uu in (('worst_mu_min_m_max', mass[1], mu[0]), ('best_mu_max_m_min', mass[0], mu[1])):
-        xml, H, meta = build(g, cand, rec.points, rec.labels, oid, rim, V, rec.plane, cfg, mm, uu, rho, F, kin_path, cfg.voxel_m)
+    frames_worst = None; sh = worst_com_shift(cand, V, np.asarray(rec.plane[:3], float) / np.linalg.norm(rec.plane[:3]))
+    for name, mm, uu, cs in (('worst_mu_min_m_max', mass[1], mu[0], sh), ('best_mu_max_m_min', mass[0], mu[1], None)):
+        xml, H, meta = build(g, cand, rec.points, rec.labels, oid, rim, V, rec.plane, cfg, mm, uu, rho, F, kin_path, cfg.voxel_m, com_shift=cs)
         res, frames = run_case(xml, H, meta, kin_path, g, cand, F, v_max, cfg.transport_acceleration_max_m_s2, g.spec.closing_speed_m_s)
-        out['cases'][name] = dict(mass_kg=mm, mu=uu, **res)
+        out['cases'][name] = dict(mass_kg=mm, mu=uu, com_shift_mm=None if cs is None else float(1e3 * np.linalg.norm(cs)), **res)
         if name.startswith('worst'):
             frames_worst = (frames, meta)
     out['model'] = dict(tool_parts=meta['tool_parts'], hfield=meta['hfield'], tool_volume_m3=meta['tool_volume_m3'])
@@ -356,3 +376,27 @@ def run(run_dir, out_dir, candidate=None, per_object=1, v_max=.1):
     save(out_dir / 'physics_sim.json', dict(meaning='PHYSICS (MuJoCo) pick & place simulation; assumed mass/friction; not physical validation; executable=false',
                                             run=str(run_dir), results=res))
     return res
+
+
+def check_plans(plans_dir, run_dir, lift_m=.1, v=.1, hold_s=1., max_slip_mm=10., max_twist_deg=10.):
+    """Second filter after lab-export: every exported plan is grasped, lifted by lift_m along the support normal, held
+    hold_s and put back, in both cases (worst incl. the shifted COM). status.physics_sim = PASS iff in both cases both pads
+    still hold the tool at the top AND it moved in the jaws by at most max_slip_mm / max_twist_deg (task tolerance: a tool
+    swung round in the jaws is not a usable grasp even if not dropped); written into plans.json (the executor requires PASS) and physics_check.json."""
+    from . import pick_place_sim as kin
+    plans_dir = Path(plans_dir); P = json.loads((plans_dir / 'plans.json').read_text())
+    cfg, rec, cap, planes, prm = kin.load_run(run_dir); G = kin._grippers()
+    rows = {r['id']: r for r in json.loads((Path(run_dir) / 'all_candidates.json').read_text())}; out = []
+    for p in P['plans']:
+        c = rows[p['candidate_id']]; mesh = next(o.mesh for o in cap.objects if o.name == c['object_instance'])
+        res = vertical_test(c, G[c['hardware']], cfg, rec, prm, mesh, lift_m, v, hold_s)
+        cases = {k: v2 for k, v2 in res.items() if isinstance(v2, dict)}
+        st = ('UNVERIFIED' if not cases else 'PASS' if all(x['held_at_top'] and not x['dropped'] and x['carry_slip_max_mm'] <= max_slip_mm
+                                                   and x['carry_twist_max_deg'] <= max_twist_deg for x in cases.values()) else 'FAIL')
+        p['status']['physics_sim'] = st
+        out.append(dict(plan_id=p['plan_id'], status=st, **{k: dict(mass_kg=x['mass_kg'], mu=x['mu'], com_shift_mm=x['com_shift_mm'], held=x['held_at_top'],
+                        carry_slip_max_mm=x['carry_slip_max_mm'], carry_twist_max_deg=x['carry_twist_max_deg']) for k, x in cases.items()}))
+    P['physics_check'] = dict(lift_m=lift_m, v_m_s=v, hold_s=hold_s, max_slip_mm=max_slip_mm, max_twist_deg=max_twist_deg, a_max_m_s2=cfg.transport_acceleration_max_m_s2,
+                              meaning='MuJoCo simulation with assumed mass/friction and estimated COM; not physical validation')
+    save(plans_dir / 'plans.json', P); save(plans_dir / 'physics_check.json', dict(P['physics_check'], results=out))
+    return out

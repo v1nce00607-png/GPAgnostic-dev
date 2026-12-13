@@ -171,3 +171,15 @@ def test_alignment_observed_signed_counts_only_points_outside():
         assert st['status'] == 'PASS' and abs(st['limit_p95_m'] - (np.sqrt(3) / 2 * .003 + 1.6449 * 1.4826 * .002)) < 1e-5
     finally:
         import shutil; shutil.rmtree(root)
+
+
+def test_mass_interval_is_capped_by_the_operating_envelope():
+    import trimesh
+    from grasp_planner.object_init import characterize
+    box = trimesh.creation.box((.1, .05, .05)); box.apply_translation((0, 0, .025))   # 250 cm^3 -> 0.225..2.0 kg
+    pts = np.asarray(box.sample(2000, seed=0)); plane = np.array([0., 0, 1, 0])
+    m = lambda **k: characterize(box, pts, plane, .003, GeometryConfig(**k))[1]['mass_kg']
+    assert np.allclose(m()['interval'], [.225, 2.0])
+    capped = m(object_mass_max_kg=1.)
+    assert np.allclose(capped['interval'], [.225, 1.0]) and not capped['above_envelope'] and 'capped' in capped['assumptions']
+    assert m(object_mass_max_kg=.1)['above_envelope']

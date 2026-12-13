@@ -46,3 +46,17 @@ def test_probe_lift_measures_the_box_weight_through_the_pads():
     p = res['probe']
     assert p['env_contacts'] == 0 and abs(p['mass_estimate_kg'] - .3) < .03, p
     assert p['slip_during_hold_mm'] < .5 and p['lever_estimate_m'] < .01, p   # COM on the jaw axis: no lever
+    # non-uniform density: COM moved 10 mm sideways (perpendicular to the jaw axis, horizontal) -> the pads carry that lever
+    a = M[:3, 0]; n = np.cross(a, [0, 0, 1.]); n /= np.linalg.norm(n)
+    xml, H, meta = ps.build(g, cand, tab, np.zeros(len(tab), int), 1, np.zeros(len(tab), bool), V, [0, 0, 1., 0], cfg,
+                            .3, .3, .0015, 140., path, cell, com_shift=.01 * n)
+    p = ps.run_case(xml, H, meta, path, g, cand, 140., .005, 1.2, g.spec.closing_speed_m_s, hold_s=1.)[0]['probe']
+    assert abs(p['mass_estimate_kg'] - .3) < .03 and abs(p['lever_estimate_m'] - .01) < .003, p
+
+
+def test_worst_com_shift_is_horizontal_perpendicular_to_the_jaw_axis_and_away_from_it():
+    cand = dict(contacts_world_m=[[-.01, 0, .02], [.01, 0, .02]],
+                original_mesh_audit=dict(properties=dict(center_of_mass_world_m=dict(value=[0, .004, .02], radius_m=.008))))
+    V = np.array([[0, .004, .02], [0, .006, .02]])
+    s = ps.worst_com_shift(cand, V, np.array([0, 0, 1.]))
+    assert np.allclose(s, [0, .008, 0])
