@@ -52,9 +52,11 @@ def urdf(folder, name):
             fixed('base_link-base_link_inertia', 'base_link', 'base_link_inertia', f'0 0 {pi}')]
     for jn, parent, child, k in JOINTS:
         o, l = kin[k], lim[jn]
-        out.append(f'  <joint name="{jn}" type="revolute"><parent link="{parent}"/><child link="{child}"/>'
+        pos = l.get('has_position_limits', True)   # false = endless joint (UR3e wrist 3), continuous as in ur_macro.xacro
+        out.append(f'  <joint name="{jn}" type="{"revolute" if pos else "continuous"}"><parent link="{parent}"/><child link="{child}"/>'
                    f'<origin xyz="{o["x"]} {o["y"]} {o["z"]}" rpy="{o["roll"]} {o["pitch"]} {o["yaw"]}"/><axis xyz="0 0 1"/>'
-                   f'<limit lower="{l["min_position"]}" upper="{l["max_position"]}" velocity="{l["max_velocity"]}" effort="{l["max_effort"]}"/></joint>')
+                   + (f'<limit lower="{l["min_position"]}" upper="{l["max_position"]}" ' if pos else '<limit ')
+                   + f'velocity="{l["max_velocity"]}" effort="{l["max_effort"]}"/></joint>')
     out += [fixed('wrist_3-flange', 'wrist_3_link', 'flange', f'0 {-pi / 2} {-pi / 2}'),
             fixed('flange-tool0', 'flange', 'tool0', f'{pi / 2} 0 {pi / 2}'), '</robot>']
     return '\n'.join(out) + '\n'

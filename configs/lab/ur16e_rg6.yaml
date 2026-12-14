@@ -7,7 +7,7 @@ robot:
   base_link: base_link        # frame of the exported plans; MoveIt planning frame of the UR (ur_moveit_config)
   tip_link: tool0
   moveit_group: ur_manipulator
-  model_confirmed: null       # true after reading the type plate: is it a UR16e? (else: other configs/robots folder)
+  model_confirmed: null       # true after reading the type plate: is it a UR16e? (else: configs/robots/<ur3e|ur5e|ur10e|ur20|ur30>/<type>_kinematic.urdf above)
 
 gripper:
   config: configs/grippers/rg6.yaml

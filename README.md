@@ -95,6 +95,7 @@ Physical execution requires human authorization, reduced speed, an operator at t
 ### Prepared target: UR16e + OnRobot RG6 (robot model not yet confirmed on site)
 
 - **Arm kinematics.** `configs/robots/ur16e/` holds verbatim copies of the official UR16e kinematics and joint limits (Universal_Robots_ROS2_Description, humble, commit b8de82c; nominal, not the robot's factory calibration). `scripts/ur_kinematic_urdf.py` turns them into `ur16e_kinematic.urdf` (kinematics + collision meshes, same frames as `ur_macro.xacro`). The controller frame `base` is the root, so TCP coordinates read on the pendant can go into the calibration CSV unchanged. `tests/test_ur16e.py` checks FK against the UR DH model and an IK round trip.
+- **Other UR models.** `configs/robots/{ur3e,ur5e,ur10e,ur20,ur30}/` are built the same way (same pinned commit, collision meshes and origins per `config/<type>/visual_parameters.yaml`; UR3e wrist 3 is continuous). `tests/test_ur_models.py` checks each FK against UR's DH table, the IK round trip and the mesh placement. If the type plate is not a UR16e: set `robot.urdf` in the lab file to `configs/robots/<type>/<type>_kinematic.urdf` and start the driver with `ur_type:=<type>`; the planning run is unchanged.
 - **Mounting.** `configs/robots/ur16e/flange_from_mount_rg6.json` is a template (`tool0` -> RG6 mounting face). Its matrix is not measured, and the export refuses to run with it until it is filled in.
 - **Commands.**
   ```powershell

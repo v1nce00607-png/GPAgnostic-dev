@@ -1,0 +1,9 @@
+# Collision mesh per link (link frame), from ur_description urdf/ur_macro.xacro legacy_xyz/legacy_rpy with the ur3e
+# physical offsets (shoulder 0.12, elbow 0.027) and visual offsets (config/ur3e/visual_parameters.yaml). See SOURCE.txt.
+base_link_inertia: {file: ur3e_base.stl, xyz: [0, 0, 0], rpy: [0, 0, 3.141592653589793]}
+shoulder_link: {file: ur3e_shoulder.stl, xyz: [0, 0, 0], rpy: [0, 0, 3.141592653589793]}
+upper_arm_link: {file: ur3e_upperarm.stl, xyz: [0, 0, 0.12], rpy: [1.5707963267948966, 0, -1.5707963267948966]}
+forearm_link: {file: ur3e_forearm.stl, xyz: [0, 0, 0.027], rpy: [1.5707963267948966, 0, -1.5707963267948966]}
+wrist_1_link: {file: ur3e_wrist1.stl, xyz: [0, 0, -0.104], rpy: [1.5707963267948966, 0, 0]}
+wrist_2_link: {file: ur3e_wrist2.stl, xyz: [0, 0, -0.08535], rpy: [0, 0, 0]}
+wrist_3_link: {file: ur3e_wrist3.stl, xyz: [0, 0, -0.0921], rpy: [1.5707963267948966, 0, 0]}
