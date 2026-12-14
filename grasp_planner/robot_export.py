@@ -60,6 +60,15 @@ def calibrate(W, B):
                 note='no threshold applied; the operator accepts or rejects. Expect at least the LF depth error (1.8-7 mm in the datasets).')
 
 
+def workspace_bounds(world_from_base, corners_base, side_m=.05, up_m=.3):
+    """workspace_bounds_m (LF world AABB) from >= 2 table corners touched in the robot base frame: their base-frame box,
+    widened by side_m in x/y and raised by up_m along base z, mapped to LF world. The LF world (SfM) axes are arbitrary, so
+    the world AABB of the 8 box corners can be larger than the box (never smaller)."""
+    C = np.asarray(corners_base, float); lo, hi = C.min(0) - [side_m, side_m, 0], C.max(0) + [side_m, side_m, up_m]
+    box = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    T = np.asarray(world_from_base, float); W = box @ T[:3, :3].T + T[:3, 3]
+    return [W.min(0).round(4).tolist(), W.max(0).round(4).tolist()]
+
 def calibrate_csv(dataset, csv_path, out):
     """CSV columns: frame_id,u,v,x_base,y_base,z_base (base coordinates in metres)."""
     from .models import Capture

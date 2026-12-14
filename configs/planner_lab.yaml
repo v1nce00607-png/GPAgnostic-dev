@@ -1,7 +1,9 @@
 # Lab planner config = round D settings (../runs/cfg_qD, 2026-12-10): 150 candidates/object, mechanics report on
 # (needed by lab-export --require-mechanics-pass), mass-model COM. JSON is valid YAML.
 # FILL workspace_bounds_m: [[xmin,ymin,zmin],[xmax,ymax,zmax]] in the Label Factory world frame, the box the objects may be in
-#   (if LF world = robot base: jog the TCP to two opposite table corners, add ~0.05 m sideways and ~0.3 m up). The planner refuses null.
+#   Label Factory 1.0 poses come from SfM (arbitrary world frame, not the robot base): after `calibrate`, touch two opposite table
+#   corners with the TCP and run `grasp_planner.cli workspace-bounds --calibration calibration.json --corner x y z --corner x y z`
+#   (adds 0.05 m sideways and 0.3 m up, maps to LF world). The planner refuses null.
 # object_mass_max_kg 0.4: operating envelope, user decision 2026-12-13 (first 1.0) (caps the volume x density mass upper bound).
 # target_selection annotated_masks needs <recording>/sam6d_scene (LF masks); without it use "all_segments".
 {

@@ -20,6 +20,9 @@ def main():
     a.add_argument("--dataset", required=True)
     a.add_argument("--points", required=True, help="CSV: frame_id,u,v,x_base,y_base,z_base (metres)")
     a.add_argument("--output", required=True)
+    a = sub.add_parser("workspace-bounds", help="workspace_bounds_m in the LF world frame from table corners touched with the TCP (after calibrate)")
+    a.add_argument("--calibration", required=True); a.add_argument("--corner", nargs=3, type=float, action="append", required=True, metavar=("X", "Y", "Z"), help="corner in the robot base frame [m]; >= 2 opposite corners")
+    a.add_argument("--side-m", type=float, default=.05); a.add_argument("--up-m", type=float, default=.3, help="margins as in configs/planner_lab.yaml")
     a = sub.add_parser("export-robot", help="robot-frame plans for ROS 2 / MoveIt (files only; executable=false)")
     a.add_argument("--run", required=True)
     a.add_argument("--calibration", required=True)
@@ -55,6 +58,12 @@ def main():
 
         c = calibrate_csv(args.dataset, args.points, args.output)
         print(json.dumps({k: c[k] for k in ("points", "rms_mm", "max_mm", "leave_one_out_mm")}, indent=2))
+        return
+    if args.cmd == "workspace-bounds":
+        from .robot_export import workspace_bounds
+
+        if len(args.corner) < 2: raise SystemExit("need >= 2 opposite table corners")
+        print(json.dumps({"workspace_bounds_m": workspace_bounds(json.loads(Path(args.calibration).read_text())["world_from_base"], args.corner, args.side_m, args.up_m)}))
         return
     if args.cmd == "simulate-physics":
         from .physics_sim import run as phys

@@ -1,7 +1,7 @@
 import json
 import numpy as np
 from scipy.spatial.transform import Rotation
-from grasp_planner.robot_export import calibrate, kabsch
+from grasp_planner.robot_export import calibrate, kabsch, workspace_bounds
 
 
 def test_calibrate_recovers_transform_and_reports_loo():
@@ -38,3 +38,14 @@ def test_mechanics_twist_squeeze_and_allowed_acceleration():
     assert m['twist_status'] == 'FAIL'                                       # 0.016 Nm < 0.2*9.81*0.05 = 0.098 Nm
     assert abs(m['accel_allowed_m_s2'] - (cap * .002 / (.2 * .05) - G0)) < 1e-9 and m['accel_allowed_basis'] == 'twist'
     assert m['squeeze_status'] == 'UNVERIFIED'                               # 16.7 deg: between atan(0.2)=11.3 and atan(0.5)=26.6
+
+
+def test_workspace_bounds_contain_the_table_box_in_lf_world():
+    rng = np.random.default_rng(3); R = Rotation.random(random_state=3).as_matrix(); t = rng.normal(size=3)
+    T = np.eye(4); T[:3, :3] = R; T[:3, 3] = t                                     # world_from_base, arbitrary SfM frame
+    corners = [[.3, -.4, .01], [.8, .2, .01]]
+    lo, hi = map(np.array, workspace_bounds(T.tolist(), corners, .05, .3))
+    for p in ([.25, -.45, .01], [.85, .25, .31], [.55, -.1, .15]):              # box corners/inside, mapped to world
+        w = R @ p + t; assert np.all(w >= lo - 1e-4) and np.all(w <= hi + 1e-4)
+    I = workspace_bounds(np.eye(4).tolist(), corners, .05, .3)
+    assert np.allclose(I, [[.25, -.45, .01], [.85, .25, .31]])                   # identity: exactly the widened box
