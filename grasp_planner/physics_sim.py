@@ -378,18 +378,38 @@ def run(run_dir, out_dir, candidate=None, per_object=1, v_max=.1):
     return res
 
 
-def check_plans(plans_dir, run_dir, lift_m=.1, v=.1, hold_s=1., max_slip_mm=10., max_twist_deg=10.):
+_PW = {}
+
+
+def _phys_init(run_dir):
+    from . import pick_place_sim as kin
+    cfg, rec, cap, planes, prm = kin.load_run(run_dir)
+    _PW.update(cfg=cfg, rec=rec, prm=prm, G=kin._grippers(), meshes={o.name: o.mesh for o in cap.objects})
+
+
+def _phys_job(c, lift_m, v, hold_s):
+    w = _PW
+    return vertical_test(c, w['G'][c['hardware']], w['cfg'], w['rec'], w['prm'], w['meshes'][c['object_instance']], lift_m, v, hold_s)
+
+
+def check_plans(plans_dir, run_dir, lift_m=.1, v=.1, hold_s=1., max_slip_mm=10., max_twist_deg=10., workers=1):
     """Second filter after lab-export: every exported plan is grasped, lifted by lift_m along the support normal, held
     hold_s and put back, in both cases (worst incl. the shifted COM). status.physics_sim = PASS iff in both cases both pads
     still hold the tool at the top AND it moved in the jaws by at most max_slip_mm / max_twist_deg (task tolerance: a tool
     swung round in the jaws is not a usable grasp even if not dropped); written into plans.json (the executor requires PASS) and physics_check.json."""
-    from . import pick_place_sim as kin
     plans_dir = Path(plans_dir); P = json.loads((plans_dir / 'plans.json').read_text())
-    cfg, rec, cap, planes, prm = kin.load_run(run_dir); G = kin._grippers()
     rows = {r['id']: r for r in json.loads((Path(run_dir) / 'all_candidates.json').read_text())}; out = []
-    for p in P['plans']:
-        c = rows[p['candidate_id']]; mesh = next(o.mesh for o in cap.objects if o.name == c['object_instance'])
-        res = vertical_test(c, G[c['hardware']], cfg, rec, prm, mesh, lift_m, v, hold_s)
+    cands = [rows[p['candidate_id']] for p in P['plans']]
+    # Each plan is an independent deterministic MuJoCo run: workers>1 only spreads them over processes (same results).
+    _phys_init(run_dir)
+    if workers > 1 and len(cands) > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(min(workers, len(cands)), initializer=_phys_init, initargs=(run_dir,)) as ex:
+            results = list(ex.map(_phys_job, cands, [lift_m] * len(cands), [v] * len(cands), [hold_s] * len(cands)))
+    else:
+        results = [_phys_job(c, lift_m, v, hold_s) for c in cands]
+    cfg = _PW['cfg']
+    for p, res in zip(P['plans'], results):
         cases = {k: v2 for k, v2 in res.items() if isinstance(v2, dict)}
         st = ('UNVERIFIED' if not cases else 'PASS' if all(x['held_at_top'] and not x['dropped'] and x['carry_slip_max_mm'] <= max_slip_mm
                                                    and x['carry_twist_max_deg'] <= max_twist_deg for x in cases.values()) else 'FAIL')

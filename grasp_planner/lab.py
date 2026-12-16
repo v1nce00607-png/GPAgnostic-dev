@@ -32,7 +32,7 @@ def flange_from_mount(cfg):
     return T
 
 
-def export(lab_path, run_dir, out_dir, dataset=None, k=3):
+def export(lab_path, run_dir, out_dir, dataset=None, k=None):
     from .robot_export import export as robot_export, calibrate_csv
     from .models import save
     cfg = load(lab_path); out = Path(out_dir); out.mkdir(parents=True, exist_ok=True); c = cfg['calibration']

@@ -377,180 +377,189 @@ def approach(scene,g,M,q,cfg,C,tcp_local,contacts=None,final_scene=None):
         for a,u in [('velocity','m_s'),('acceleration','m_s2')]:s[f'{a}_camera_{u}']=C[:3,:3]@s[f'{a}_world_{u}']
     return dict(status=verdict({'e'+str(i):c for i,c in enumerate(checks)},['e'+str(i) for i in range(len(checks))]),method='continuous convex sweeps, fixed orientation',planner=planner,rrt_audit=rrt_audit,edge_checks=checks,samples=samples,duration_s=samples[-1]['time_s'],waypoints_world_m=positions,opening_joint=q,world_from_mount_at_goal=M,executable=False,scope='gripper geometry in the observed scene; robot arm and IK not checked')
 
-def plan_model(cap,rec,alignment,spec,cfg,out,planes=(),progress=print,pools=None):
+def gripper_for(spec,cfg,progress=print):
     g=CADGripper(spec)
     if cfg.gripper_collision_model=='repaired_solid':
         progress(f'{spec.name}: repairing non-watertight OEM links for exact static collision')
         g.use_repaired_links(cfg.gripper_repair_pitch_m,cfg.gripper_collision_max_faces,cfg.cad_cache_dir)
-    C=np.array(cap.by_id[cfg.reference_frame]['camera_from_world']);rows=[];generation={};start=time.perf_counter()
+    return g
+
+def plan_object(cap,rec,alignment,spec,g,o,cfg,planes=(),progress=print,pools=None):
+    """One (gripper, object) job of plan_model: its rows and generation audit. Independent of the other objects."""
+    C=np.array(cap.by_id[cfg.reference_frame]['camera_from_world']);rows=[]
+    progress(f'{spec.name} / {o.name}: proposals')
+    pool,audit=pools[o.name] if pools else generate(o,rec.plane[:3],cfg)
+    scene=Scene(cap,rec,o,cfg,planes)
+    sweep_scene=scene
+    if cfg.observed_closure_check:
+        from scipy.spatial import cKDTree
+        _p=rec.points[rec.labels==o.id];obs=(_p,cKDTree(_p));sweep_scene=scene
+        if cfg.closure_attached_points and hasattr(rec,'segment_labels'):
+            # User decision 2026-12-04: on the closing sweep toward the tool, non-tool points ATTACHED to it
+            # (same geometric segment as the tool, or no segment, and within the segmentation eps of a tool
+            # point) are the tool's unmasked rim, i.e. contact, not obstacle. Other segments (boxes, other
+            # tools) stay obstacles. The pose/approach environment gates are unchanged.
+            import copy
+            sl=rec.segment_labels;own=set(np.unique(sl[rec.labels==o.id]))-{0}
+            cand=np.flatnonzero((rec.labels==0)&((sl==0)|np.isin(sl,list(own))))
+            att=cand[np.isfinite(obs[1].query(rec.points[cand],distance_upper_bound=rec.segment_eps_m)[0])] if len(cand) else cand
+            keep=~np.isin(scene.keep_idx,att);sweep_scene=copy.copy(scene)
+            sweep_scene.points=scene.points[keep];sweep_scene.labels=scene.labels[keep];sweep_scene.centers=scene.centers[keep];sweep_scene.tree=cKDTree(sweep_scene.points)
+            attached_info=dict(points=int((~keep).sum()),eps_m=rec.segment_eps_m,tool_segments=sorted(int(x) for x in own),decision='user 2026-12-04')
+    # User decision 2026-12-07: the same attached-rim rule for the static pose checks and the planned closure
+    # (approach on the full scene, except with approach_attached_points: goal pose + final edge, decision 2026-12-09).
+    pscene=sweep_scene if (cfg.pose_attached_points and cfg.observed_closure_check) else scene
+    progress(f'{spec.name} / {o.name}: scene ready; screening candidates')
+    selected,pruning=select(pool,g,cfg,pscene,
+        progress=lambda message: progress(f'{spec.name} / {o.name}: {message}'))
+    generation={**audit,**pruning}
+    progress(f'{spec.name} / {o.name}: selected {len(selected)} candidates; adaptive search begins')
+    adaptive_t0=time.perf_counter();b_used=0
+    for i,c in enumerate(selected):
+        if i==0 or (i+1)%8==0 or (i+1)==len(selected):
+            progress(f'{spec.name} / {o.name}: candidate {i+1}/{len(selected)} | adaptive time {time.perf_counter()-adaptive_t0:.1f}s')
+        q=g.joint(c['width']);qo=g.joint(min(g.width_limits[1],c['width']+spec.opening_extra_m));_,tcp,_=g.contact_geometry(q);M=c['T']@np.linalg.inv(tcp)
+        adaptive=None
+        solution=None  # shared result from 1-D / OPT6 goal solvers
+        staging=None
+        pose_phase='contact_goal'
+        # Spend adaptive searches on the most promising pre-screened
+        # environmental candidates. Exact CAD contact must be bilateral.
+        attempt=(cfg.adaptive_closure_enabled and i<cfg.adaptive_attempts_per_object)
+        if attempt:
+            solution,adaptive=solve_adaptive_closure(g,pscene,c,cfg)
+            if solution is not None:M,q,qo=solution
+        # OPT6: on failures of the one-axis first-contact solver, jointly
+        # optimize 3-D OEM mount translation and legal jaw aperture.
+        # Static collision checks run at the SAME contact-goal pose,
+        # independently of every previously cached/open-stage result.
+        goal_optimization=None
+        if (cfg.opt6_goal_optimizer_enabled
+                and i<cfg.opt6_goal_attempts_per_object
+                and (not attempt or solution is None)):
+            goal_solution,goal_optimization=optimize_contact_goal(g,pscene,c,cfg,
+                allow_collision_stage=(cfg.opt7_goal_collision_budget_per_object is None
+                                       or b_used<cfg.opt7_goal_collision_budget_per_object))
+            if (goal_optimization.get('collision_aware_stage') or {}).get('optimized_starts',0)>0:b_used+=1
+            worst=goal_optimization.get('best_worst_gap_m')
+            worst_text=(f'{1000*worst:.3f} mm' if worst is not None else 'n/a')
+            progress(f'{spec.name} / {o.name}: OPT6 goal {i+1}/{len(selected)} | '
+                f'{goal_optimization["status"]} | CAD gap {worst_text} | '
+                f'{goal_optimization.get("reason")} | '
+                f'distance eval {goal_optimization["distance_evaluations"]}')
+            if goal_solution is not None:
+                M,q,qo=goal_solution
+                adaptive=goal_optimization
+                solution=goal_solution
+        # A distinct open/pregrasp staging search is useful when target
+        # contact fails but environment is already clear. This is NOT a
+        # grasp: force contact_geometry FAIL to prevent a false full PASS.
+        # For the static goal the final target/env checks still run on the
+        # actual OEM geometry, not on an OBB or cached earlier pose.
+        if (cfg.opt5_static_pair_enabled and i<cfg.opt5_static_pair_attempts_per_object
+                and solution is None):
+            baseline_target=c.get('_prechecked_target')
+            baseline_env=c.get('_prechecked_environment')
+            if baseline_target is None or baseline_env is None:
+                p0=g.parts(M,q)
+                baseline_target=candidate_target_check(pscene,p0,cfg,c['contacts'])
+                baseline_env=pscene.clear(p0)
+            if baseline_target['status']=='FAIL' and baseline_env['status']=='PASS':
+                stage,staging=find_joint_static_pregrasp(g,pscene,c,cfg,
+                    max_checks=cfg.opt5_static_pair_max_checks)
+                staging['original_contact_goal_target_body']=baseline_target['status']
+                staging['original_contact_goal_environment']=baseline_env['status']
+                if stage is not None:
+                    M,q,qo=stage
+                    pose_phase='open_pregrasp_staging_no_contact'
+        # Cached gates belong only to ORIGINAL nominal q/M, not an
+        # adaptive solution or a relocated staging configuration.
+        original_nominal=(not attempt and goal_optimization is None
+                          and pose_phase=='contact_goal')
+        target=(c.get('_prechecked_target') if original_nominal else None)
+        env=(c.get('_prechecked_environment') if original_nominal else None)
+        contact_valid=min(c['fit'])>=np.cos(np.deg2rad(cfg.max_contact_angle_deg))
+        if pose_phase!='contact_goal':
+            contact_valid=False
+        elif attempt or (goal_optimization is not None and solution is not None):
+            # A SUCCESSFUL search verified bilateral OEM pad contact at the final pose.
+            # OPT7: a FAILED goal search no longer disqualifies the candidate; it keeps
+            # its unchanged nominal pose and the same geometric contact criterion as an
+            # un-searched candidate (otherwise a larger search budget lowered PASS counts).
+            contact_valid=(contact_valid and adaptive is not None
+                           and adaptive['status']=='PASS')
+        elif cfg.adaptive_closure_enabled:
+            # Budget-excluded candidates keep their static diagnostics,
+            # but may NOT claim a CAD-guided two-sided grasp.
+            contact_valid=None
+        # New original-triangle-surface model does not shift OEM pads by
+        # an artificial tolerance; shallow contact witnesses are checked
+        # directly against the mesh and documented separately.
+        pad_shift=(0. if cfg.target_body_model=='original_surface_ablation'
+                   else cfg.target_penetration_tolerance_m)
+        contact_basis=('opt6_bilateral_OEM_pad_contact_verified' if (goal_optimization is not None and solution is not None)
+                       else ('adaptive_CAD_closure' if attempt and solution is not None else 'nominal_CAD_ray_geometric_pad_contact_not_verified'))
+        checks=dict(data_alignment=alignment[o.name],hardware_geometry=check(g.fit_error<1e-5,source='manufacturer URDF and CAD',aperture_fit_error_m=g.fit_error),kinematics=check(g.joint_limits[0]<=q<=g.joint_limits[1] and g.joint_limits[0]<=qo<=g.joint_limits[1],joint=q,open_joint=qo),contact_geometry=check(contact_valid,normal_alignment=c['fit'],criterion=('OPEN staging only: no target contact, not a grasp' if pose_phase!='contact_goal' else ('CAD-guided two-sided first-contact, not force closure' if attempt else ('UNVERIFIED: adaptive search budget excluded' if cfg.adaptive_closure_enabled else 'geometric opposing contacts, not force closure'))),adaptive_closure=adaptive),self_collision=g.self_collision(q),target_body=target or candidate_target_check(pscene,g.parts(M,q,pad_shift),cfg,c['contacts']),environment=env or pscene.clear(g.parts(M,q)),filter_policy=check(True if cfg.bbox_policy=='evidence' else None,policy=cfg.bbox_policy,halo_policy=cfg.halo_policy,scene_ablation=(cfg.halo_policy=='experimental_roi'),interpretation=('CONDITIONAL_ON_ASSUMED_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else 'OBSERVED_SCENE')))
+        if pscene is not scene:checks['environment']={**checks['environment'],'attached_points_as_contact':attached_info}
+        # Run closure and approach only if the final configuration is geometrically feasible.
+        if all(checks[k]['status']=='PASS' for k in ['contact_geometry','self_collision','target_body','environment']):
+            checks['closure']=pscene.closure(g,M,qo,q,contacts=c['contacts'] if cfg.target_contact_policy=='local_pad_witness' else None);
+            if cfg.observed_closure_check and checks['closure']['status']=='PASS':
+                oc=observed_first_touch(g,M,q,*obs,band=cfg.voxel_m)
+                if cfg.closure_pad_inset and 'reason' not in oc:   # support must survive an in-plane offset of sensor_uncertainty_m
+                    oi=observed_first_touch(g,M,q,*obs,inset=cfg.sensor_uncertainty_m);oc['pad_inset_m']=cfg.sensor_uncertainty_m
+                    if 'reason' in oi:oc['reason']='target support only within sensor_uncertainty_m of a pad edge: '+oi['reason']
+                if 'reason' not in oc:   # sweep from the planned to the observed first-touch aperture: environment + self only
+                    r=sweep_scene.closure(g,M,q,g.joint(oc['first_touch_aperture_m']),env_only=True)
+                    if sweep_scene is not scene:oc['attached_points_as_contact']=attached_info
+                    if r['status']!='PASS':oc['reason']='environment/self collision while closing to the observed contact';oc['sweep']=r
+                checks['closure']=check(False,observed_closure=oc,planned_closure=checks['closure']) if 'reason' in oc else {**checks['closure'],'observed_closure':oc}
+            _,tcp_open,_=g.contact_geometry(qo);_fsc=pscene if (cfg.approach_attached_points and pscene is not scene) else None
+            traj=approach(scene,g,M,qo,cfg,C,tcp_open,contacts=c['contacts'] if cfg.target_contact_policy=='local_pad_witness' else None,final_scene=_fsc);checks['approach']={k:v for k,v in traj.items() if k not in ['samples','waypoints_world_m','world_from_mount_at_goal']}
+            if _fsc is not None:checks['approach']['attached_points_as_contact']={**attached_info,'applies_to':'goal pose and final edge only','decision':'user 2026-12-09'}
+            if cfg.lift_check:
+                if all(checks[k]['status']=='PASS' for k in ('closure','approach')):
+                    oc=checks['closure'].get('observed_closure') or {};_,tcp_h,_=g.contact_geometry(q)
+                    sh=oc.get('object_shift_tcp_x_m',0.)*(M@tcp_h)[:3,0]
+                    checks['lift']=lift_check(pscene,g,M,q,o.mesh,rec.plane[:3],cfg.lift_height_m,cfg,sh)
+                else:checks['lift']=check(None,reason='closure or approach not PASS; lift not validated')
+        else:
+            checks['closure']=check(None,reason='Final configuration rejected; closure not validated');checks['approach']=check(None,reason='Final configuration rejected; path not validated');traj=None
+            if cfg.lift_check:checks['lift']=check(None,reason='Final configuration rejected; lift not validated')
+        gates=GATES+(['lift'] if cfg.lift_check else []);status=verdict(checks,gates)
+        opt7_diag=None
+        if cfg.opt7_diagnostics_enabled and i<cfg.opt7_diagnostic_attempts_per_object and pose_phase=='contact_goal':
+            _,diag_tcp,_=g.contact_geometry(q)
+            opt7_diag=opt7_candidate_diagnostics(g,scene,cfg,M,q,qo,c['contacts'],pad_shift,diag_tcp)
+        cl=[]
+        if traj:
+            duration=max(.05,1.875*(g.width(qo)-g.width(q))/spec.closing_speed_m_s)
+            for u in np.linspace(0,1,51):
+                v=10*u**3-15*u**4+6*u**5;w=(1-v)*g.width(qo)+v*g.width(q);j=g.joint(w);_,B,_=g.contact_geometry(j);cl.append(dict(time_s=traj['duration_s']+u*duration,aperture_m=w,joint=j,camera_from_tcp=C@M@B,camera_from_mount=C@M))
+        # Recompute actual TCP because both adaptive contact and staging
+        # can change q/M relative to the originally proposed CAD rays.
+        _,actual_tcp,_=g.contact_geometry(q)
+        actual_world_from_tcp=M@actual_tcp
+        rows.append(dict(pose_phase=pose_phase,contact_basis=contact_basis,opt7_diagnostics=opt7_diag,static_pregrasp_search=staging,
+            opt6_contact_goal_optimization=goal_optimization,
+            id=f'{spec.name}__{o.name}__{i:03d}',hardware=spec.name,hardware_model=spec.model,object_instance=o.name,object_type=o.kind,status=status,object_source=getattr(o,'source','annotated_cad'),validation_scope=('GEOMETRY_ONLY_OBSERVED_OCCLUSION_FILLED_TARGET'+('_EXPERIMENTAL_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else '') if getattr(o,'source','annotated_cad')=='observed' else 'GEOMETRY_ONLY_OPEN_CAD_SURFACE_AND_EXPERIMENTAL_HALO_ABLATIONS' if cfg.target_body_model=='original_surface_ablation' and cfg.halo_policy=='experimental_roi' else ('GEOMETRY_ONLY_EXPERIMENTAL_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else 'GEOMETRY_ONLY_OBSERVED_SCENE_ANNOTATED_TARGET_MODEL')),required_checks=gates,checks=checks,score=c['score'],score_definition='contact-normal alignment and centroid; OPT5 optional collision-screened pad-axis roll refinement; no physical score',nonpad_target_surface_clearance_m=c.get('_nonpad_target_surface_clearance_m'),approach_precheck_corridor_status=(c.get('_prechecked_corridor') or {}).get('status','UNVERIFIED'),world_from_tcp=actual_world_from_tcp,camera_from_tcp=C@actual_world_from_tcp,world_from_mount=M,camera_from_mount=C@M,joint=q,open_joint=qo,aperture_m=g.width(q),adaptive_CAD_closure=adaptive,certified_solid_target_collision=(getattr(o,'source','annotated_cad')=='annotated_cad' and bool(o.mesh.is_watertight) and cfg.halo_policy!='experimental_roi'),contacts_world_m=c['contacts'],contact_normals_world=c['normals'],ray_face_ids=c['faces'],tilt_degrees=c['tilt_deg'],opt5_refinement_deg=c.get('opt5_refinement_deg',0.),trajectory=traj,closure_trajectory=dict(status=checks['closure']['status'],samples=cl,executable=False),robot_reachability='UNVERIFIED',unknown_environment_volume='UNVERIFIED',original_mesh_audit=o.audit,target_collision_model=scene.target_model,target_model_audit=scene.target_model_audit,dynamics_evaluated=False,executable=False))
+    if cfg.mechanics_report and getattr(o,'source','annotated_cad')=='observed':   # report-only; never a gate (requirement: mechanics ranking)
+        from .weightline import mechanics
+        gdir=-np.asarray(rec.plane[:3],float)
+        for r in rows:
+            if r['object_instance']==o.name and 'mechanics' not in r:
+                try:r['mechanics']=mechanics(r['contacts_world_m'],gdir,o.audit['properties'],spec.grip_force_n,spec.payload_max_kg,cfg.transport_acceleration_max_m_s2,
+                                         normals=r['contact_normals_world'],jaw_axis=np.asarray(r['world_from_mount'])[:3,0],
+                                         patch_radius_m=((r['checks'].get('closure') or {}).get('observed_closure') or {}).get('patch_mean_radius_m'))
+                except ValueError as e:r['mechanics']=dict(report_only=True,slip_status='UNVERIFIED',slip_reason=f'degenerate contacts: {e}')
+    progress(f'{spec.name} / {o.name}: {len(selected)} tested, geometry PASS {sum(r["status"]=="PASS" for r in rows if r["object_instance"]==o.name and r["hardware"]==spec.name)}, environment PASS {sum(r["checks"]["environment"]["status"]=="PASS" for r in rows if r["object_instance"]==o.name and r["hardware"]==spec.name)}')
+    return rows,generation
+
+def plan_model(cap,rec,alignment,spec,cfg,out,planes=(),progress=print,pools=None):
+    g=gripper_for(spec,cfg,progress);rows=[];generation={};start=time.perf_counter()
     save(Path(out)/(spec.name+'_hardware.json'),g.evidence())
     for o in cap.objects:
         if cfg.target_instances and o.name not in cfg.target_instances:continue
-        progress(f'{spec.name} / {o.name}: proposals')
-        pool,audit=pools[o.name] if pools else generate(o,rec.plane[:3],cfg)
-        scene=Scene(cap,rec,o,cfg,planes)
-        sweep_scene=scene
-        if cfg.observed_closure_check:
-            from scipy.spatial import cKDTree
-            _p=rec.points[rec.labels==o.id];obs=(_p,cKDTree(_p));sweep_scene=scene
-            if cfg.closure_attached_points and hasattr(rec,'segment_labels'):
-                # User decision 2026-12-04: on the closing sweep toward the tool, non-tool points ATTACHED to it
-                # (same geometric segment as the tool, or no segment, and within the segmentation eps of a tool
-                # point) are the tool's unmasked rim, i.e. contact, not obstacle. Other segments (boxes, other
-                # tools) stay obstacles. The pose/approach environment gates are unchanged.
-                import copy
-                sl=rec.segment_labels;own=set(np.unique(sl[rec.labels==o.id]))-{0}
-                cand=np.flatnonzero((rec.labels==0)&((sl==0)|np.isin(sl,list(own))))
-                att=cand[np.isfinite(obs[1].query(rec.points[cand],distance_upper_bound=rec.segment_eps_m)[0])] if len(cand) else cand
-                keep=~np.isin(scene.keep_idx,att);sweep_scene=copy.copy(scene)
-                sweep_scene.points=scene.points[keep];sweep_scene.labels=scene.labels[keep];sweep_scene.centers=scene.centers[keep];sweep_scene.tree=cKDTree(sweep_scene.points)
-                attached_info=dict(points=int((~keep).sum()),eps_m=rec.segment_eps_m,tool_segments=sorted(int(x) for x in own),decision='user 2026-12-04')
-        # User decision 2026-12-07: the same attached-rim rule for the static pose checks and the planned closure
-        # (approach on the full scene, except with approach_attached_points: goal pose + final edge, decision 2026-12-09).
-        pscene=sweep_scene if (cfg.pose_attached_points and cfg.observed_closure_check) else scene
-        progress(f'{spec.name} / {o.name}: scene ready; screening candidates')
-        selected,pruning=select(pool,g,cfg,pscene,
-            progress=lambda message: progress(f'{spec.name} / {o.name}: {message}'))
-        generation[o.name]={**audit,**pruning}
-        progress(f'{spec.name} / {o.name}: selected {len(selected)} candidates; adaptive search begins')
-        adaptive_t0=time.perf_counter();b_used=0
-        for i,c in enumerate(selected):
-            if i==0 or (i+1)%8==0 or (i+1)==len(selected):
-                progress(f'{spec.name} / {o.name}: candidate {i+1}/{len(selected)} | adaptive time {time.perf_counter()-adaptive_t0:.1f}s')
-            q=g.joint(c['width']);qo=g.joint(min(g.width_limits[1],c['width']+spec.opening_extra_m));_,tcp,_=g.contact_geometry(q);M=c['T']@np.linalg.inv(tcp)
-            adaptive=None
-            solution=None  # shared result from 1-D / OPT6 goal solvers
-            staging=None
-            pose_phase='contact_goal'
-            # Spend adaptive searches on the most promising pre-screened
-            # environmental candidates. Exact CAD contact must be bilateral.
-            attempt=(cfg.adaptive_closure_enabled and i<cfg.adaptive_attempts_per_object)
-            if attempt:
-                solution,adaptive=solve_adaptive_closure(g,pscene,c,cfg)
-                if solution is not None:M,q,qo=solution
-            # OPT6: on failures of the one-axis first-contact solver, jointly
-            # optimize 3-D OEM mount translation and legal jaw aperture.
-            # Static collision checks run at the SAME contact-goal pose,
-            # independently of every previously cached/open-stage result.
-            goal_optimization=None
-            if (cfg.opt6_goal_optimizer_enabled
-                    and i<cfg.opt6_goal_attempts_per_object
-                    and (not attempt or solution is None)):
-                goal_solution,goal_optimization=optimize_contact_goal(g,pscene,c,cfg,
-                    allow_collision_stage=(cfg.opt7_goal_collision_budget_per_object is None
-                                           or b_used<cfg.opt7_goal_collision_budget_per_object))
-                if (goal_optimization.get('collision_aware_stage') or {}).get('optimized_starts',0)>0:b_used+=1
-                worst=goal_optimization.get('best_worst_gap_m')
-                worst_text=(f'{1000*worst:.3f} mm' if worst is not None else 'n/a')
-                progress(f'{spec.name} / {o.name}: OPT6 goal {i+1}/{len(selected)} | '
-                    f'{goal_optimization["status"]} | CAD gap {worst_text} | '
-                    f'{goal_optimization.get("reason")} | '
-                    f'distance eval {goal_optimization["distance_evaluations"]}')
-                if goal_solution is not None:
-                    M,q,qo=goal_solution
-                    adaptive=goal_optimization
-                    solution=goal_solution
-            # A distinct open/pregrasp staging search is useful when target
-            # contact fails but environment is already clear. This is NOT a
-            # grasp: force contact_geometry FAIL to prevent a false full PASS.
-            # For the static goal the final target/env checks still run on the
-            # actual OEM geometry, not on an OBB or cached earlier pose.
-            if (cfg.opt5_static_pair_enabled and i<cfg.opt5_static_pair_attempts_per_object
-                    and solution is None):
-                baseline_target=c.get('_prechecked_target')
-                baseline_env=c.get('_prechecked_environment')
-                if baseline_target is None or baseline_env is None:
-                    p0=g.parts(M,q)
-                    baseline_target=candidate_target_check(pscene,p0,cfg,c['contacts'])
-                    baseline_env=pscene.clear(p0)
-                if baseline_target['status']=='FAIL' and baseline_env['status']=='PASS':
-                    stage,staging=find_joint_static_pregrasp(g,pscene,c,cfg,
-                        max_checks=cfg.opt5_static_pair_max_checks)
-                    staging['original_contact_goal_target_body']=baseline_target['status']
-                    staging['original_contact_goal_environment']=baseline_env['status']
-                    if stage is not None:
-                        M,q,qo=stage
-                        pose_phase='open_pregrasp_staging_no_contact'
-            # Cached gates belong only to ORIGINAL nominal q/M, not an
-            # adaptive solution or a relocated staging configuration.
-            original_nominal=(not attempt and goal_optimization is None
-                              and pose_phase=='contact_goal')
-            target=(c.get('_prechecked_target') if original_nominal else None)
-            env=(c.get('_prechecked_environment') if original_nominal else None)
-            contact_valid=min(c['fit'])>=np.cos(np.deg2rad(cfg.max_contact_angle_deg))
-            if pose_phase!='contact_goal':
-                contact_valid=False
-            elif attempt or (goal_optimization is not None and solution is not None):
-                # A SUCCESSFUL search verified bilateral OEM pad contact at the final pose.
-                # OPT7: a FAILED goal search no longer disqualifies the candidate; it keeps
-                # its unchanged nominal pose and the same geometric contact criterion as an
-                # un-searched candidate (otherwise a larger search budget lowered PASS counts).
-                contact_valid=(contact_valid and adaptive is not None
-                               and adaptive['status']=='PASS')
-            elif cfg.adaptive_closure_enabled:
-                # Budget-excluded candidates keep their static diagnostics,
-                # but may NOT claim a CAD-guided two-sided grasp.
-                contact_valid=None
-            # New original-triangle-surface model does not shift OEM pads by
-            # an artificial tolerance; shallow contact witnesses are checked
-            # directly against the mesh and documented separately.
-            pad_shift=(0. if cfg.target_body_model=='original_surface_ablation'
-                       else cfg.target_penetration_tolerance_m)
-            contact_basis=('opt6_bilateral_OEM_pad_contact_verified' if (goal_optimization is not None and solution is not None)
-                           else ('adaptive_CAD_closure' if attempt and solution is not None else 'nominal_CAD_ray_geometric_pad_contact_not_verified'))
-            checks=dict(data_alignment=alignment[o.name],hardware_geometry=check(g.fit_error<1e-5,source='manufacturer URDF and CAD',aperture_fit_error_m=g.fit_error),kinematics=check(g.joint_limits[0]<=q<=g.joint_limits[1] and g.joint_limits[0]<=qo<=g.joint_limits[1],joint=q,open_joint=qo),contact_geometry=check(contact_valid,normal_alignment=c['fit'],criterion=('OPEN staging only: no target contact, not a grasp' if pose_phase!='contact_goal' else ('CAD-guided two-sided first-contact, not force closure' if attempt else ('UNVERIFIED: adaptive search budget excluded' if cfg.adaptive_closure_enabled else 'geometric opposing contacts, not force closure'))),adaptive_closure=adaptive),self_collision=g.self_collision(q),target_body=target or candidate_target_check(pscene,g.parts(M,q,pad_shift),cfg,c['contacts']),environment=env or pscene.clear(g.parts(M,q)),filter_policy=check(True if cfg.bbox_policy=='evidence' else None,policy=cfg.bbox_policy,halo_policy=cfg.halo_policy,scene_ablation=(cfg.halo_policy=='experimental_roi'),interpretation=('CONDITIONAL_ON_ASSUMED_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else 'OBSERVED_SCENE')))
-            if pscene is not scene:checks['environment']={**checks['environment'],'attached_points_as_contact':attached_info}
-            # Run closure and approach only if the final configuration is geometrically feasible.
-            if all(checks[k]['status']=='PASS' for k in ['contact_geometry','self_collision','target_body','environment']):
-                checks['closure']=pscene.closure(g,M,qo,q,contacts=c['contacts'] if cfg.target_contact_policy=='local_pad_witness' else None);
-                if cfg.observed_closure_check and checks['closure']['status']=='PASS':
-                    oc=observed_first_touch(g,M,q,*obs,band=cfg.voxel_m)
-                    if cfg.closure_pad_inset and 'reason' not in oc:   # support must survive an in-plane offset of sensor_uncertainty_m
-                        oi=observed_first_touch(g,M,q,*obs,inset=cfg.sensor_uncertainty_m);oc['pad_inset_m']=cfg.sensor_uncertainty_m
-                        if 'reason' in oi:oc['reason']='target support only within sensor_uncertainty_m of a pad edge: '+oi['reason']
-                    if 'reason' not in oc:   # sweep from the planned to the observed first-touch aperture: environment + self only
-                        r=sweep_scene.closure(g,M,q,g.joint(oc['first_touch_aperture_m']),env_only=True)
-                        if sweep_scene is not scene:oc['attached_points_as_contact']=attached_info
-                        if r['status']!='PASS':oc['reason']='environment/self collision while closing to the observed contact';oc['sweep']=r
-                    checks['closure']=check(False,observed_closure=oc,planned_closure=checks['closure']) if 'reason' in oc else {**checks['closure'],'observed_closure':oc}
-                _,tcp_open,_=g.contact_geometry(qo);_fsc=pscene if (cfg.approach_attached_points and pscene is not scene) else None
-                traj=approach(scene,g,M,qo,cfg,C,tcp_open,contacts=c['contacts'] if cfg.target_contact_policy=='local_pad_witness' else None,final_scene=_fsc);checks['approach']={k:v for k,v in traj.items() if k not in ['samples','waypoints_world_m','world_from_mount_at_goal']}
-                if _fsc is not None:checks['approach']['attached_points_as_contact']={**attached_info,'applies_to':'goal pose and final edge only','decision':'user 2026-12-09'}
-                if cfg.lift_check:
-                    if all(checks[k]['status']=='PASS' for k in ('closure','approach')):
-                        oc=checks['closure'].get('observed_closure') or {};_,tcp_h,_=g.contact_geometry(q)
-                        sh=oc.get('object_shift_tcp_x_m',0.)*(M@tcp_h)[:3,0]
-                        checks['lift']=lift_check(pscene,g,M,q,o.mesh,rec.plane[:3],cfg.lift_height_m,cfg,sh)
-                    else:checks['lift']=check(None,reason='closure or approach not PASS; lift not validated')
-            else:
-                checks['closure']=check(None,reason='Final configuration rejected; closure not validated');checks['approach']=check(None,reason='Final configuration rejected; path not validated');traj=None
-                if cfg.lift_check:checks['lift']=check(None,reason='Final configuration rejected; lift not validated')
-            gates=GATES+(['lift'] if cfg.lift_check else []);status=verdict(checks,gates)
-            opt7_diag=None
-            if cfg.opt7_diagnostics_enabled and i<cfg.opt7_diagnostic_attempts_per_object and pose_phase=='contact_goal':
-                _,diag_tcp,_=g.contact_geometry(q)
-                opt7_diag=opt7_candidate_diagnostics(g,scene,cfg,M,q,qo,c['contacts'],pad_shift,diag_tcp)
-            cl=[]
-            if traj:
-                duration=max(.05,1.875*(g.width(qo)-g.width(q))/spec.closing_speed_m_s)
-                for u in np.linspace(0,1,51):
-                    v=10*u**3-15*u**4+6*u**5;w=(1-v)*g.width(qo)+v*g.width(q);j=g.joint(w);_,B,_=g.contact_geometry(j);cl.append(dict(time_s=traj['duration_s']+u*duration,aperture_m=w,joint=j,camera_from_tcp=C@M@B,camera_from_mount=C@M))
-            # Recompute actual TCP because both adaptive contact and staging
-            # can change q/M relative to the originally proposed CAD rays.
-            _,actual_tcp,_=g.contact_geometry(q)
-            actual_world_from_tcp=M@actual_tcp
-            rows.append(dict(pose_phase=pose_phase,contact_basis=contact_basis,opt7_diagnostics=opt7_diag,static_pregrasp_search=staging,
-                opt6_contact_goal_optimization=goal_optimization,
-                id=f'{spec.name}__{o.name}__{i:03d}',hardware=spec.name,hardware_model=spec.model,object_instance=o.name,object_type=o.kind,status=status,object_source=getattr(o,'source','annotated_cad'),validation_scope=('GEOMETRY_ONLY_OBSERVED_OCCLUSION_FILLED_TARGET'+('_EXPERIMENTAL_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else '') if getattr(o,'source','annotated_cad')=='observed' else 'GEOMETRY_ONLY_OPEN_CAD_SURFACE_AND_EXPERIMENTAL_HALO_ABLATIONS' if cfg.target_body_model=='original_surface_ablation' and cfg.halo_policy=='experimental_roi' else ('GEOMETRY_ONLY_EXPERIMENTAL_HALO_REMOVAL' if cfg.halo_policy=='experimental_roi' else 'GEOMETRY_ONLY_OBSERVED_SCENE_ANNOTATED_TARGET_MODEL')),required_checks=gates,checks=checks,score=c['score'],score_definition='contact-normal alignment and centroid; OPT5 optional collision-screened pad-axis roll refinement; no physical score',nonpad_target_surface_clearance_m=c.get('_nonpad_target_surface_clearance_m'),approach_precheck_corridor_status=(c.get('_prechecked_corridor') or {}).get('status','UNVERIFIED'),world_from_tcp=actual_world_from_tcp,camera_from_tcp=C@actual_world_from_tcp,world_from_mount=M,camera_from_mount=C@M,joint=q,open_joint=qo,aperture_m=g.width(q),adaptive_CAD_closure=adaptive,certified_solid_target_collision=(getattr(o,'source','annotated_cad')=='annotated_cad' and bool(o.mesh.is_watertight) and cfg.halo_policy!='experimental_roi'),contacts_world_m=c['contacts'],contact_normals_world=c['normals'],ray_face_ids=c['faces'],tilt_degrees=c['tilt_deg'],opt5_refinement_deg=c.get('opt5_refinement_deg',0.),trajectory=traj,closure_trajectory=dict(status=checks['closure']['status'],samples=cl,executable=False),robot_reachability='UNVERIFIED',unknown_environment_volume='UNVERIFIED',original_mesh_audit=o.audit,target_collision_model=scene.target_model,target_model_audit=scene.target_model_audit,dynamics_evaluated=False,executable=False))
-        if cfg.mechanics_report and getattr(o,'source','annotated_cad')=='observed':   # report-only; never a gate (requirement: mechanics ranking)
-            from .weightline import mechanics
-            gdir=-np.asarray(rec.plane[:3],float)
-            for r in rows:
-                if r['object_instance']==o.name and 'mechanics' not in r:
-                    try:r['mechanics']=mechanics(r['contacts_world_m'],gdir,o.audit['properties'],spec.grip_force_n,spec.payload_max_kg,cfg.transport_acceleration_max_m_s2,
-                                             normals=r['contact_normals_world'],jaw_axis=np.asarray(r['world_from_mount'])[:3,0],
-                                             patch_radius_m=((r['checks'].get('closure') or {}).get('observed_closure') or {}).get('patch_mean_radius_m'))
-                    except ValueError as e:r['mechanics']=dict(report_only=True,slip_status='UNVERIFIED',slip_reason=f'degenerate contacts: {e}')
-        progress(f'{spec.name} / {o.name}: {len(selected)} tested, geometry PASS {sum(r["status"]=="PASS" for r in rows if r["object_instance"]==o.name and r["hardware"]==spec.name)}, environment PASS {sum(r["checks"]["environment"]["status"]=="PASS" for r in rows if r["object_instance"]==o.name and r["hardware"]==spec.name)}')
+        r,generation[o.name]=plan_object(cap,rec,alignment,spec,g,o,cfg,planes,progress,pools);rows+=r
         save(Path(out)/(spec.name+'_candidates.json'),rows)
     save(Path(out)/(spec.name+'_generation.json'),generation);save(Path(out)/(spec.name+'_timing.json'),dict(seconds=time.perf_counter()-start,candidates=len(rows)));return rows

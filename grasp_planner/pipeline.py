@@ -6,7 +6,7 @@ from .models import save,digest,Capture
 from .reconstruction import Reconstruction,reconstruct,alignment
 from .geometry_config import GeometryConfig
 from .ur_hardware import HardwareSpec
-from .geometry_planner import plan_model,generate,rank_key,GATES
+from .geometry_planner import plan_model,plan_object,gripper_for,generate,rank_key,GATES
 from .cleaning import filter_scene,obstacle_planes,estimate_normals
 import yaml
 def load_reconstruction(out):
@@ -138,7 +138,47 @@ def finish(cap,rec,rows,specs,cfg,out):
     save(out/'summary.json',summary);save(out/'hardware.json',runtime_hardware());save(out/'grippers.json',{h.name:h.model_dump() for h in specs});save(out/'effective_config.json',cfg.model_dump())
     return summary
 
-def run(dataset,config,grippers,output,progress=print):
+_W={}
+def _worker_init(state):
+    _W.update(state);_W['g']={}
+    # Pickled trimesh caches are not reusable: an rtree index (closest_point) arrives EMPTY but still "valid",
+    # so every nearest-point query fails. Drop all derived caches; they are recomputed identically.
+    import gc,trimesh
+    for x in gc.get_objects():
+        if isinstance(x,(trimesh.Trimesh,trimesh.PointCloud)):x._cache.clear()
+def _worker_job(si,name):
+    w=_W;spec=w['specs'][si];o=next(o for o in w['cap'].objects if o.name==name)
+    if spec.name not in w['g']:w['g'][spec.name]=gripper_for(spec,w['cfg'])
+    g=w['g'][spec.name];t=time.perf_counter()
+    rows,gen=plan_object(w['cap'],w['rec'],w['al'],spec,g,o,w['cfg'],w['planes'],lambda m:print(m,flush=True),w['pools'])
+    return rows,gen,time.perf_counter()-t,g.evidence()
+
+def plan_all(cap,rec,al,specs,cfg,out,planes,progress,pools,workers=1):
+    """plan_model for every gripper; workers>1 runs the (gripper, object) jobs in separate processes.
+    Each job is independent (no shared random state; per-gripper caches are pure), and rows are merged in the
+    serial order, so the candidates and statuses equal the serial run (verified on scene 0001, 2026-12-15)."""
+    if workers<=1:return [r for spec in specs for r in plan_model(cap,rec,al,spec,cfg,out,planes,progress,pools)]
+    from concurrent.futures import ProcessPoolExecutor
+    jobs=[(si,o.name) for si in range(len(specs)) for o in cap.objects if not cfg.target_instances or o.name in cfg.target_instances]
+    env={k:os.environ.get(k) for k in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS')}
+    os.environ.update({k:'1' for k in env})   # one BLAS thread per process: the processes are the parallelism
+    try:
+        progress(f'planning {len(jobs)} (gripper, object) jobs in {min(workers,len(jobs))} processes')
+        with ProcessPoolExecutor(min(workers,len(jobs)),initializer=_worker_init,initargs=(dict(cap=cap,rec=rec,al=al,specs=specs,cfg=cfg,planes=planes,pools=pools),)) as ex:
+            res=dict(zip(jobs,ex.map(_worker_job,*zip(*jobs))))
+    finally:
+        for k,v in env.items():
+            if v is None:os.environ.pop(k,None)
+            else:os.environ[k]=v
+    rows=[]
+    for si,spec in enumerate(specs):
+        mine=[res[j] for j in jobs if j[0]==si];r=[x for m in mine for x in m[0]];rows+=r
+        save(out/(spec.name+'_hardware.json'),mine[0][3]);save(out/(spec.name+'_candidates.json'),r)
+        save(out/(spec.name+'_generation.json'),{j[1]:res[j][1] for j in jobs if j[0]==si})
+        save(out/(spec.name+'_timing.json'),dict(seconds=sum(m[2] for m in mine),candidates=len(r),workers=workers,note='seconds = sum over parallel jobs'))
+    return rows
+
+def run(dataset,config,grippers,output,progress=print,workers=1,figures=True):
     out=Path(output).resolve()
     if out.exists() and any(out.iterdir()):raise ValueError('Output must be empty/new')
     out.mkdir(parents=True,exist_ok=True);t=time.perf_counter()
@@ -179,10 +219,10 @@ def run(dataset,config,grippers,output,progress=print):
         save(out/'object_init_evaluation.json',evaluate_against_annotations(Capture(dataset),rec,cap.objects,cfg))
     planes=obstacle_planes(rec,cfg,out,{r['name']:r['value'] for r in init_report['parameters']} if observed else None);estimate_normals(cap,rec,cfg,out)
     pools={o.name:generate(o,rec.plane[:3],cfg) for o in cap.objects}
-    rows=[]
-    for spec in specs:rows+=plan_model(cap,rec,al,spec,cfg,out,planes,progress,pools)
+    rows=plan_all(cap,rec,al,specs,cfg,out,planes,progress,pools,workers)
     result=finish(cap,rec,rows,specs,cfg,out)
     save(out/'run_provenance.json',dict(finished_utc=datetime.now(timezone.utc).isoformat(),pipeline_seconds=time.perf_counter()-t,config_sha256=digest(config),hardware_sha256={Path(p).name:digest(p) for p in grippers}))
-    from .geometry_report import render
-    render(out,cap,rec,rows,specs,cfg)
+    if figures:
+        from .geometry_report import render
+        render(out,cap,rec,rows,specs,cfg)
     return result

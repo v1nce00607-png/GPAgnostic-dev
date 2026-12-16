@@ -109,7 +109,7 @@ def ordered_pass(run_dir, rows):
     return out
 
 
-def export(run_dir, calibration, out_dir, k=3, urdf=None, base_link='base_link', tip_link='tool0', flange_from_mount=None, hold_s=2.0,
+def export(run_dir, calibration, out_dir, k=None, urdf=None, base_link='base_link', tip_link='tool0', flange_from_mount=None, hold_s=2.0,
            require_mechanics_pass=False):
     """require_mechanics_pass: only grasps with slip PASS, twist PASS and squeeze not FAIL (conservative mass/friction
     intervals) are exported: a grasp the mechanics predicts to be dropped never reaches the robot."""
@@ -138,7 +138,7 @@ def export(run_dir, calibration, out_dir, k=3, urdf=None, base_link='base_link',
     for (hw, obj), lst in sorted(ordered_pass(run_dir, rows).items()):
         spec, g = G[hw]; n = 0; taken = []
         for rank, (r, mech) in enumerate(lst, 1):
-            if n >= k:
+            if k is not None and n >= k:
                 break
             mm = r.get('mechanics') or {}
             if require_mechanics_pass and not (mm.get('slip_status') == 'PASS' and mm.get('twist_status') == 'PASS' and mm.get('squeeze_status') != 'FAIL'):

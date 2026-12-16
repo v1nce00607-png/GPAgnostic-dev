@@ -117,16 +117,21 @@ Everything measured in the lab goes into **`configs/lab/ur16e_rg6.yaml`**. Copy 
 
 `selection.require_mechanics_pass: true` (default) exports only grasps with slip PASS, twist PASS and squeeze not FAIL, i.e. grasps the conservative mechanics does not predict to be dropped. `lab-export` refuses to run while a required field is `null`.
 
+`--workers N` (planning: one process per gripper/object; physics: one per plan) gives the same candidates, statuses and physics
+results as the serial run (scene 0001, RG6: bit-identical 600 candidates and 71 physics results); use at most the number of CPU cores.
+`--no-figures` skips the PNG figures only.
+
 ```bash
 # 0. Label Factory 1.0 camera poses come from SfM (world frame != robot base) -> calibration.mode: touch_points. After calibrate,
 #    touch two opposite table corners with the TCP (base frame, pendant) and paste the printed workspace_bounds_m into my_planner_lab.yaml
 python -m grasp_planner.cli workspace-bounds --calibration calibration.json --corner <x y z> --corner <x y z>
 # 1. plan on the LF recording of the lab scene (RG6 only); my_planner_lab.yaml = copy of configs/planner_lab.yaml with workspace_bounds_m filled (Q2_final has no mechanics -> lab-export would skip every grasp)
-python -m grasp_planner.cli run --dataset <LF recording> --config my_planner_lab.yaml --gripper configs/grippers/rg6.yaml --output lab_run
+python -m grasp_planner.cli run --dataset <LF recording> --config my_planner_lab.yaml --gripper configs/grippers/rg6.yaml --output lab_run --workers 4
 # 2. robot-frame plans + MoveIt scene from the lab parameters, then the physics second filter (MuJoCo, sim extra): every plan is lifted
 #    0.1 m in simulation, worst case m_max, mu_min and the COM moved by its estimated radius to the worst side (non-uniform density);
-#    PASS = held, slip <= 10 mm, twist <= 10 deg; the executor runs only PASS (moves nothing; ~85 s per plan)
-python -m grasp_planner.cli lab-export --lab my_lab.yaml --run lab_run --output lab_plans
+#    PASS = held, slip <= 10 mm, twist <= 10 deg; the executor runs only PASS (moves nothing; ~85 s per plan).
+#    Every mechanics-PASS grasp is checked (no top-k cut; --k N limits it). --workers: parallel processes, one plan each.
+python -m grasp_planner.cli lab-export --lab my_lab.yaml --run lab_run --output lab_plans --workers 4
 # 3. on the ROS 2 machine: plan-only MoveIt check (moves nothing)
 python3 ros2/check_plans.py lab_plans --group ur_manipulator --link tool0 --poses flange
 # 4. MOVES THE ROBOT, only with human authorization, pendant speed slider low, operator at the E-stop:

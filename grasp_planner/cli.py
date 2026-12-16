@@ -10,6 +10,8 @@ def main():
     a.add_argument("--config", required=True)
     a.add_argument("--gripper", action="append", required=True)
     a.add_argument("--output", required=True)
+    a.add_argument("--workers", type=int, default=1, help="parallel (gripper, object) planning processes; same candidates and statuses as 1")
+    a.add_argument("--no-figures", action="store_true", help="skip the PNG figures (results unchanged)")
     a = sub.add_parser("serve")
     a.add_argument("--data-root", required=True)
     a.add_argument("--runs-root", required=True)
@@ -27,7 +29,7 @@ def main():
     a.add_argument("--run", required=True)
     a.add_argument("--calibration", required=True)
     a.add_argument("--output", required=True)
-    a.add_argument("--k", type=int, default=3, help="plans per gripper and object (backups in rank order)")
+    a.add_argument("--k", type=int, default=None, help="max plans per gripper and object in rank order (default: all; user decision 2026-12-15)")
     a.add_argument("--urdf")
     a.add_argument("--base-link", default="base_link")
     a.add_argument("--tip-link", default="tool0")
@@ -37,9 +39,10 @@ def main():
     a = sub.add_parser("lab-export", help="robot-frame plans from the lab parameter file (configs/lab/*.yaml); moves nothing")
     a.add_argument("--lab", required=True); a.add_argument("--run", required=True); a.add_argument("--output", required=True)
     a.add_argument("--dataset", help="LF recording (only for calibration.mode touch_points)")
-    a.add_argument("--k", type=int, default=3, help="plans per gripper and object (backups in rank order)")
+    a.add_argument("--k", type=int, default=None, help="max plans per gripper and object in rank order (default: all mechanics PASS; user decision 2026-12-15)")
     phys_args = lambda a: (a.add_argument("--lift-m", type=float, default=.1), a.add_argument("--v", type=float, default=.1, help="lift speed [m/s]"),
-                           a.add_argument("--max-slip-mm", type=float, default=10.), a.add_argument("--max-twist-deg", type=float, default=10., help="task tolerance: tool motion in the jaws (user-confirmed 2026-12-13)"))
+                           a.add_argument("--max-slip-mm", type=float, default=10.), a.add_argument("--max-twist-deg", type=float, default=10., help="task tolerance: tool motion in the jaws (user-confirmed 2026-12-13)"),
+                           a.add_argument("--workers", type=int, default=1, help="parallel MuJoCo processes (one plan each; same results)"))
     phys_args(a)  # lab-export runs the physics check itself (user decision 2026-12-13)
     a = sub.add_parser("physics-check", help="re-run the MuJoCo lift test on exported plans (lab-export already runs it); marks status.physics_sim")
     a.add_argument("--plans", required=True); a.add_argument("--run", required=True)
@@ -80,7 +83,7 @@ def main():
     if args.cmd == "physics-check":
         from .physics_sim import check_plans
 
-        res = check_plans(args.plans, args.run, args.lift_m, args.v, max_slip_mm=args.max_slip_mm, max_twist_deg=args.max_twist_deg)
+        res = check_plans(args.plans, args.run, args.lift_m, args.v, max_slip_mm=args.max_slip_mm, max_twist_deg=args.max_twist_deg, workers=args.workers)
         print(sum(r["status"] == "PASS" for r in res), "of", len(res), "plans hold the tool in simulation (status.physics_sim) ->", args.plans)
         return
     if args.cmd == "lab-export":
@@ -90,7 +93,7 @@ def main():
         print(len(plans), "plans written to", args.output, "- physics check (MuJoCo) ...", flush=True)
         from .physics_sim import check_plans
 
-        res = check_plans(args.output, args.run, args.lift_m, args.v, max_slip_mm=args.max_slip_mm, max_twist_deg=args.max_twist_deg)
+        res = check_plans(args.output, args.run, args.lift_m, args.v, max_slip_mm=args.max_slip_mm, max_twist_deg=args.max_twist_deg, workers=args.workers)
         print(sum(r["status"] == "PASS" for r in res), "of", len(res), "plans hold the tool in simulation (status.physics_sim; executable=false; next: ros2/check_plans.py, then ros2/execute_plan.py)")
         return
     if args.cmd == "export-robot":
@@ -115,6 +118,8 @@ def main():
                     args.config,
                     args.gripper,
                     args.output,
+                    workers=args.workers,
+                    figures=not args.no_figures,
                 ),
                 indent=2,
             )
